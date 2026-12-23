@@ -1,0 +1,145 @@
+# API gateway (ADR-011). Unknown paths and all /internal paths end here with 404.
+# Services check tokens, permissions and ownership again. The gateway is only the first check.
+admin:
+  address: { socket_address: { address: 127.0.0.1, port_value: 9901 } }
+
+overload_manager:
+  resource_monitors:
+    - name: envoy.resource_monitors.global_downstream_max_connections
+      typed_config:
+        "@type": type.googleapis.com/envoy.extensions.resource_monitors.downstream_connections.v3.DownstreamConnectionsConfig
+        max_active_downstream_connections: 10000
+
+static_resources:
+  listeners:
+    - name: public
+      address: { socket_address: { address: 0.0.0.0, port_value: 8080 } }
+      per_connection_buffer_limit_bytes: 65536
+      filter_chains:
+        - filters:
+            - name: envoy.filters.network.http_connection_manager
+              typed_config:
+                "@type": type.googleapis.com/envoy.extensions.filters.network.http_connection_manager.v3.HttpConnectionManager
+                stat_prefix: public
+                use_remote_address: true
+                server_header_transformation: PASS_THROUGH
+                # `/api/v1/..%2finternal` and similar paths must not reach a service in another form
+                normalize_path: true
+                merge_slashes: true
+                path_with_escaped_slashes_action: REJECT_REQUEST
+                request_headers_timeout: 10s
+                request_timeout: 30s
+                stream_idle_timeout: 60s
+                common_http_protocol_options:
+                  headers_with_underscores_action: REJECT_REQUEST
+                  max_headers_count: 60
+                local_reply_config:
+                  mappers:
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 401, runtime_key: r401 } } } }
+                      body_format_override: &problem_401
+                        content_type: application/problem+json
+                        json_format: { type: "https://dtps.local/errors/unauthorized", title: Sign in to continue, status: 401, code: UNAUTHORIZED, correlation_id: "%STREAM_ID%", errors: [] }
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 403, runtime_key: r403 } } } }
+                      status_code: 401 # a token for another audience
+                      body_format_override: *problem_401
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 404, runtime_key: r404 } } } }
+                      body_format_override:
+                        content_type: application/problem+json
+                        json_format: { type: "https://dtps.local/errors/not-found", title: The resource does not exist, status: 404, code: NOT_FOUND, correlation_id: "%STREAM_ID%", errors: [] }
+                    - filter: { status_code_filter: { comparison: { op: EQ, value: { default_value: 429, runtime_key: r429 } } } }
+                      headers_to_add: [{ header: { key: retry-after, value: "1" } }]
+                      body_format_override:
+                        content_type: application/problem+json
+                        json_format: { type: "https://dtps.local/errors/rate-limited", title: Too many requests, status: 429, code: RATE_LIMITED, correlation_id: "%STREAM_ID%", errors: [] }
+                    - filter: { status_code_filter: { comparison: { op: GE, value: { default_value: 500, runtime_key: r500 } } } }
+                      status_code: 503
+                      headers_to_add: [{ header: { key: retry-after, value: "2" } }]
+                      body_format_override:
+                        content_type: application/problem+json
+                        json_format: { type: "https://dtps.local/errors/unavailable", title: The service is temporarily unavailable, status: 503, code: UNAVAILABLE, correlation_id: "%STREAM_ID%", errors: [] }
+                http_filters:
+                  - name: envoy.filters.http.local_ratelimit
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.local_ratelimit.v3.LocalRateLimit
+                      stat_prefix: per_address
+                      # The default bucket is for the whole gateway. The descriptor is one bucket for each address
+                      token_bucket: { max_tokens: 2000, tokens_per_fill: 2000, fill_interval: 1s }
+                      filter_enabled: { default_value: { numerator: 100 } }
+                      filter_enforced: { default_value: { numerator: 100 } }
+                      max_dynamic_descriptors: 10000
+                      rate_limits: [{ actions: [{ remote_address: {} }] }]
+                      descriptors:
+                        - entries: [{ key: remote_address }]
+                          token_bucket: { max_tokens: 200, tokens_per_fill: 100, fill_interval: 1s }
+                  - name: envoy.filters.http.jwt_authn
+                    typed_config:
+                      "@type": type.googleapis.com/envoy.extensions.filters.http.jwt_authn.v3.JwtAuthentication
+                      providers:
+                        user:
+                          issuer: https://dtps.local
+                          audiences: [dtps-api]
+                          forward: true
+                          require_expiration: true
+                          remote_jwks:
+                            http_uri: { uri: "http://identity:8000/.well-known/jwks.json", cluster: identity, timeout: 2s }
+                            cache_duration: { seconds: 300 }
+                      rules:
+                        - match: { path: /api/v1/health }
+                        - match: { path: /api/v1/users, headers: [{ name: ":method", string_match: { exact: POST } }] }
+                        - match: { path: /api/v1/auth/login }
+                        - match: { path: /api/v1/auth/refresh }
+                        - match: { path: /api/v1/auth/verify-email }
+                        - match: { path: /api/v1/auth/resend-verification }
+                        - match: { path_separated_prefix: /api/v1/auth/password-reset }
+                        - match: { prefix: /api/v1/ }
+                          requires: { provider_name: user }
+                  - name: envoy.filters.http.router
+                    typed_config: { "@type": type.googleapis.com/envoy.extensions.filters.http.router.v3.Router }
+                route_config:
+                  name: public
+                  request_headers_to_add:
+                    # Overwrites a value sent by a client, so services can trust it
+                    - header: { key: x-client-ip, value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%" }
+                      append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                  response_headers_to_add:
+                    - header: { key: strict-transport-security, value: max-age=31536000 }
+                      append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                  virtual_hosts:
+                    - name: api
+                      domains: ["*"]
+                      routes:
+                        - match: { path: /api/v1/health }
+                          direct_response: { status: 200, body: { inline_string: '{"status":"ok"}' } }
+                          response_headers_to_add: [{ header: { key: content-type, value: application/json } }]
+                        - { match: { path_separated_prefix: /api/v1/users }, route: { cluster: identity, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/auth }, route: { cluster: identity, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/admin/users }, route: { cluster: identity, timeout: 15s } }
+                        - match: { safe_regex: { regex: "/api/v1/accounts/[^/]+/balance" } }
+                          route: { cluster: ledger, timeout: 15s }
+                        - { match: { path_separated_prefix: /api/v1/ledger }, route: { cluster: ledger, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/accounts }, route: { cluster: account, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/admin/accounts }, route: { cluster: account, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/limit-approvals }, route: { cluster: account, timeout: 15s } }
+
+  clusters:
+    - name: identity
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: identity
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: identity, port_value: 8000 } } } }] }]
+    - name: account
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: account
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: account, port_value: 8000 } } } }] }]
+    - name: ledger
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: ledger
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: ledger, port_value: 8000 } } } }] }]

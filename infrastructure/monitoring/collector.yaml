@@ -1,0 +1,11 @@
+receivers:
+  otlp: { protocols: { http: { endpoint: "0.0.0.0:4318" } } }
+processors:
+  memory_limiter: { check_interval: 1s, limit_mib: 150 }
+  batch: {}
+exporters:
+  otlp_http/tempo: { endpoint: "http://tempo:4318" }
+service:
+  telemetry: { logs: { level: warn } }
+  pipelines:
+    traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp_http/tempo] }

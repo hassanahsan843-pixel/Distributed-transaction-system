@@ -31,7 +31,12 @@ def _schema_directory() -> Path:
 
 @cache
 def _validators() -> dict[tuple[str, int], Draft202012Validator]:
-    schemas = [json.loads(p.read_text("utf-8")) for p in _schema_directory().glob("*/v*.json")]
+    # `glob` hides folders that cannot be read. A missing schema would make valid events look invalid
+    folders = [folder for folder in _schema_directory().iterdir() if folder.is_dir()]
+    files = [file for folder in folders for file in folder.iterdir() if file.suffix == ".json"]
+    if len(files) < len(folders) or not files:
+        raise RuntimeError("event schemas are missing")
+    schemas = [json.loads(file.read_text("utf-8")) for file in files]
     registry: Registry[Any] = Registry().with_resources(
         [(schema["$id"], Resource.from_contents(schema)) for schema in schemas]
     )
@@ -42,6 +47,11 @@ def _validators() -> dict[tuple[str, int], Draft202012Validator]:
         for s in schemas
         if "event_type" in s.get("properties", {}) and "const" in s["properties"]["event_type"]
     }
+
+
+def load_schemas() -> int:
+    """Call at start, so that a process without its schemas stops at once."""
+    return len(_validators())
 
 
 def validate(envelope: Mapping[str, Any]) -> None:

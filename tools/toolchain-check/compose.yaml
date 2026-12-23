@@ -83,7 +83,7 @@ services:
     command:
       - sh
       - -c
-      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit services tests
+      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit services tests && PYTHONPATH=shared/dtps-kit/src:services/identity-service/src:services/account-service/src:services/ledger-service/src lint-imports --no-cache
 
   ml:
     <<: *python

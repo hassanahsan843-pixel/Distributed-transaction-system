@@ -75,9 +75,9 @@ Critical path: 0 → 1 → 2 → 3 → 4 → 6 → 7 → 8 → 9. Phase 5 can ru
 | Task | State |
 |---|---|
 | Phase 0 | Complete on 2026-12-23. All checks pass locally. The GitHub workflow has not run yet, because there is no remote repository. No licence has been chosen |
-| 1.1 | Partly done: `Money`, IDs, logging, error types, correlation, database units of work. Open: settings, authentication guard, HTTP client, web application with health, metrics and tracing |
-| 1.3 | Done: outbox, relay, inbox and consumer, tested on PostgreSQL and Kafka |
-| 1.2, 1.4 to 1.9 | Not started |
+| Phase 1 | Built on 2026-12-23. Gate G1 is met on the local stack: UC-01, UC-02 and UC-10 through the gateway, every route against its contract and all roles, one trace across Account, Kafka and Ledger, and 32 accounts activated exactly once while relays and consumers were killed 12 times |
+| Left open in Phase 1 | The CI workflow has not run on GitHub. Loki and Alertmanager join the `obs` profile with the first dashboards. Verification links are created by the tests until the Notification Service exists (Phase 3) |
+| Phases 2 to 9 | Not started |
 
 ---
 

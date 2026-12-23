@@ -79,6 +79,9 @@ class EventConsumer:
             "enable.auto.commit": False,
             "auto.offset.reset": "earliest",
             "partition.assignment.strategy": "cooperative-sticky",
+            # After a crash, the partitions move to another process within ten seconds
+            "session.timeout.ms": 10000,
+            "heartbeat.interval.ms": 3000,
             # Longer than the longest wait between attempts, so a retry does not lose the partition
             "max.poll.interval.ms": 300000,
         })  # fmt: skip

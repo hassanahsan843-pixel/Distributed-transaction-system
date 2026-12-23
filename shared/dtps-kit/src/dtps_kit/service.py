@@ -22,6 +22,7 @@ from dtps_kit import failpoints, logs, tracing
 from dtps_kit.auth import KeySource, RemoteKeys, Security
 from dtps_kit.consumer import EventConsumer, Handler
 from dtps_kit.db import Database
+from dtps_kit.events import load_schemas
 from dtps_kit.http import ServiceClient, ServiceTokens
 from dtps_kit.ratelimit import RateLimiter
 from dtps_kit.relay import KafkaSender, run_relay
@@ -109,6 +110,7 @@ class Service:
         logs.configure(self.name, settings.log_level)
         tracing.configure(self.name, settings.otlp_endpoint)
         failpoints.activate(settings.failpoint)
+        load_schemas()
         if name == "serve":
             # Uvicorn stops accepting on SIGTERM and gives running requests time to finish
             uvicorn.run(

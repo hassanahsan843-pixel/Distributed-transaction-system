@@ -1,0 +1,315 @@
+x-hardened: &hardened
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  init: true
+
+x-service: &service
+  <<: *hardened
+  profiles: [core, full]
+  restart: unless-stopped
+  mem_limit: 192m
+  networks: [internal]
+
+x-environment: &environment
+  DTPS_ENVIRONMENT: local
+  DTPS_SECRETS_DIR: /run/secrets/dtps
+  DTPS_KAFKA_SERVERS: kafka:9092
+  DTPS_REDIS_URL: redis://redis:6379/0
+  # Set to http://collector:4318 together with the profile `obs`
+  DTPS_OTLP_ENDPOINT: ${DTPS_OTLP_ENDPOINT:-}
+
+x-health: &health
+  test: [CMD, python, -c, "import urllib.request as r; r.urlopen('http://127.0.0.1:8000/health/ready', timeout=2)"]
+  interval: 30s
+  timeout: 10s
+  retries: 3
+  start_period: 180s # a loaded computer needs long to start Python
+  start_interval: 3s
+
+x-args: &args { PYTHON_IMAGE: "${PYTHON_IMAGE}", UV_IMAGE: "${UV_IMAGE}" }
+
+x-identity: &identity
+  image: dtps-identity:local
+  pull_policy: never
+  environment: &identity-environment
+    <<: *environment
+    DTPS_CLIENT_ID: identity-service
+    DTPS_ALLOWED_ORIGINS: '["http://localhost:8080"]'
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: identity } }]
+
+x-account: &account
+  image: dtps-account:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: account-service }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: account } }]
+
+x-ledger: &ledger
+  image: dtps-ledger:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: ledger-service }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: ledger } }]
+
+services:
+  # Infrastructure
+
+  secrets:
+    profiles: [core, full]
+    image: dtps-identity:local
+    pull_policy: never
+    build: &identity-build
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: identity }
+    user: "0"
+    network_mode: none
+    entrypoint: [python, -m, dtps_kit.local_secrets, /secrets]
+    volumes: ["secrets:/secrets"]
+
+  postgres:
+    profiles: [core, full]
+    image: ${POSTGRES_IMAGE}
+    command: [postgres, -c, max_connections=200, -c, shared_buffers=128MB]
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/postgres/password
+      POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
+    volumes:
+      - postgres:/var/lib/postgresql
+      - { type: volume, source: secrets, target: /run/secrets/postgres, read_only: true, volume: { subpath: postgres } }
+    depends_on: { secrets: { condition: service_completed_successfully } }
+    healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres], interval: 15s, retries: 5, start_period: 120s, start_interval: 2s }
+    restart: unless-stopped
+    mem_limit: 512m
+    shm_size: 128m
+    networks: [internal]
+
+  kafka:
+    profiles: [core, full]
+    image: ${KAFKA_IMAGE}
+    environment:
+      KAFKA_HEAP_OPTS: -Xms384m -Xmx512m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+      KAFKA_LOG_DIRS: /var/lib/kafka/data
+    volumes: ["kafka:/var/lib/kafka/data"]
+    restart: unless-stopped
+    mem_limit: 1g
+    networks: [internal]
+
+  redis:
+    profiles: [core, full]
+    image: ${REDIS_IMAGE}
+    # Ended sessions must survive a restart, so changes are written to disk
+    command: [redis-server, --appendonly, "yes", --maxmemory, 96mb, --maxmemory-policy, volatile-ttl]
+    volumes: ["redis:/data"]
+    healthcheck: { test: [CMD, redis-cli, ping], interval: 15s, retries: 5, start_period: 60s, start_interval: 2s }
+    restart: unless-stopped
+    mem_limit: 160m
+    networks: [internal]
+
+  mail:
+    profiles: [core, full]
+    image: ${MAIL_IMAGE}
+    restart: unless-stopped
+    mem_limit: 64m
+    networks: [internal]
+
+  # Jobs that run once at each start
+
+  databases:
+    <<: *hardened
+    profiles: [core, full]
+    image: dtps-identity:local
+    pull_policy: never
+    entrypoint: [/bin/sh, -c, 'DTPS_ADMIN_URL="$$(cat /run/secrets/dtps/admin_url)" exec python -m dtps_kit.bootstrap']
+    environment: { DTPS_DATABASE_PASSWORDS: /run/secrets/dtps/passwords.json }
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: bootstrap } }
+    depends_on: { postgres: { condition: service_healthy } }
+    networks: [internal]
+
+  topics:
+    <<: *hardened
+    profiles: [core, full]
+    image: dtps-identity:local
+    pull_policy: never
+    entrypoint: [python, -m, dtps_kit.topics, /app/topics.yaml]
+    environment: { DTPS_KAFKA_SERVERS: "kafka:9092" }
+    depends_on:
+      kafka: { condition: service_started }
+      secrets: { condition: service_completed_successfully }
+    networks: [internal]
+
+  identity-setup:
+    <<: [*hardened, *identity]
+    profiles: [core, full]
+    entrypoint: [/bin/sh, -c, "python -m identity_service migrate && exec python -m identity_service setup"]
+    environment: { <<: *identity-environment, DTPS_ADMIN_EMAIL: "${DTPS_ADMIN_EMAIL:-admin@dtps.local}" }
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: identity-setup } }
+    depends_on:
+      databases: { condition: service_completed_successfully }
+      redis: { condition: service_healthy }
+    networks: [internal]
+
+  account-setup:
+    <<: [*hardened, *account]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: account }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: account-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
+  ledger-setup:
+    <<: [*hardened, *ledger]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: ledger }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: ledger-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
+  # Services
+
+  identity:
+    <<: [*service, *identity]
+    mem_limit: 448m # three password hashes at a time use 64 MiB each
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { identity-setup: { condition: service_completed_successfully } }
+
+  identity-relay:
+    <<: [*service, *identity]
+    command: [relay]
+    depends_on: &identity-ready
+      identity-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
+  account:
+    <<: [*service, *account]
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { account-setup: { condition: service_completed_successfully } }
+
+  account-relay:
+    <<: [*service, *account]
+    command: [relay]
+    depends_on: &account-ready
+      account-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
+  account-consumer:
+    <<: [*service, *account]
+    command: [consume]
+    depends_on: *account-ready
+
+  ledger:
+    <<: [*service, *ledger]
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { ledger-setup: { condition: service_completed_successfully } }
+
+  ledger-relay:
+    <<: [*service, *ledger]
+    command: [relay]
+    depends_on: &ledger-ready
+      ledger-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
+  ledger-consumer:
+    <<: [*service, *ledger]
+    command: [consume]
+    depends_on: *ledger-ready
+
+  gateway:
+    <<: *hardened
+    profiles: [core, full]
+    image: ${ENVOY_IMAGE}
+    command: [envoy, -c, /etc/envoy/envoy.yaml, --log-level, warn]
+    user: "101"
+    volumes: ["./infrastructure/envoy/envoy.yaml:/etc/envoy/envoy.yaml:ro"]
+    ports: ["127.0.0.1:${DTPS_PORT:-8080}:8080"]
+    healthcheck:
+      test: [CMD, bash, -c, "exec 3<>/dev/tcp/127.0.0.1/8080 && printf 'GET /api/v1/health HTTP/1.1\\r\\nHost: h\\r\\nConnection: close\\r\\n\\r\\n' >&3 && head -1 <&3 | grep -q 200"]
+      interval: 30s
+      retries: 3
+      start_period: 60s
+      start_interval: 2s
+    depends_on:
+      identity: { condition: service_healthy }
+      account: { condition: service_healthy }
+      ledger: { condition: service_healthy }
+    restart: unless-stopped
+    mem_limit: 128m
+    networks: [edge]
+
+  # Observability
+
+  collector:
+    profiles: [obs]
+    image: ${OTEL_COLLECTOR_IMAGE}
+    command: [--config=/etc/collector.yaml]
+    volumes: ["./infrastructure/monitoring/collector.yaml:/etc/collector.yaml:ro"]
+    mem_limit: 192m
+    networks: [internal]
+
+  tempo:
+    profiles: [obs]
+    image: ${TEMPO_IMAGE}
+    command: [-config.file=/etc/tempo.yaml]
+    volumes: ["./infrastructure/monitoring/tempo.yaml:/etc/tempo.yaml:ro", "tempo:/var/tempo"]
+    mem_limit: 384m
+    networks: [internal]
+
+  prometheus:
+    profiles: [obs]
+    image: ${PROMETHEUS_IMAGE}
+    volumes: ["./infrastructure/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro", "prometheus:/prometheus"]
+    mem_limit: 256m
+    networks: [internal]
+
+  grafana:
+    profiles: [obs]
+    image: ${GRAFANA_IMAGE}
+    environment:
+      # Reachable only from this computer
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_AUTH_ANONYMOUS_ORG_ROLE: Viewer
+      GF_AUTH_DISABLE_LOGIN_FORM: "true"
+      GF_ANALYTICS_REPORTING_ENABLED: "false"
+      GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
+    volumes: ["./infrastructure/monitoring/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/dtps.yaml:ro"]
+    ports: ["127.0.0.1:${DTPS_GRAFANA_PORT:-3300}:3000"]
+    mem_limit: 256m
+    networks: [internal, edge]
+
+networks:
+  internal: { internal: true }
+  edge:
+
+volumes:
+  secrets:
+  postgres:
+  kafka:
+  redis:
+  tempo:
+  prometheus:

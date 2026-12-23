@@ -1,22 +1,35 @@
 #!/usr/bin/env bash
-# Runs test groups at the same time against shared PostgreSQL, Kafka and Redis. Usage: scripts/check.sh [path...]
+# Runs lint and test groups at the same time. Usage: scripts/check.sh [lint | path...]
+# The source is copied into the containers: a Windows folder mounted in Docker can fail when memory is short.
 set -uo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 compose=(docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml)
 groups=("$@")
-[ ${#groups[@]} -gt 0 ] || groups=("services/identity-service" "services/account-service services/ledger-service" "tests/security shared" "tools/spec-check")
-"${compose[@]}" up -d --wait postgres kafka redis >/dev/null 2>&1 || exit 1
-logs=$(mktemp -d); pids=()
-for i in "${!groups[@]}"; do
-  # shellcheck disable=SC2086  # a group may name several folders
-  "${compose[@]}" run --rm --no-deps -T check pytest -p no:cacheprovider -q --tb=short --durations=3 ${groups[$i]} >"$logs/$i" 2>&1 &
-  pids+=($!)
-done
+[ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" "tests/security shared" "tools/spec-check")
+[ "${groups[*]}" = lint ] || "${compose[@]}" up -d --wait postgres kafka redis >/dev/null 2>&1 || exit 1
+
+logs=$(mktemp -d)
+git ls-files -z --cached --others --exclude-standard | xargs -0 ls -d 2>/dev/null | tar -cf "$logs/source.tar" -T -
+network=()
+[ "${groups[*]}" = lint ] || network=(--network dtps-toolchain-check_default)
+
+run() {
+  local command="pytest -p no:cacheprovider -q --tb=short $1"
+  [ "$1" != lint ] || command='ruff check --no-cache . && ruff format --no-cache --check . &&
+    mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit services tests &&
+    PYTHONPATH=$(printf "%s:" shared/dtps-kit/src services/*/src) lint-imports --no-cache | tail -8'
+  docker run --rm -i -m 1200m "${network[@]}" -e HYPOTHESIS_STORAGE_DIRECTORY=/tmp/hypothesis \
+    -e DTPS_TEST_POSTGRES_URL=postgresql://postgres:local-check-only@postgres:5432/postgres \
+    dtps-dev:local sh -c "mkdir /tmp/source && cd /tmp/source && tar -xf - && $command" <"$logs/source.tar"
+}
+
+pids=()
+for i in "${!groups[@]}"; do run "${groups[$i]}" >"$logs/$i" 2>&1 & pids+=($!); done
 failed=0
 for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || failed=1
-  echo "== ${groups[$i]}"; grep -v 'Container ' "$logs/$i"
+  echo "== ${groups[$i]}"; cat "$logs/$i"
 done
 rm -rf "$logs"
 exit $failed

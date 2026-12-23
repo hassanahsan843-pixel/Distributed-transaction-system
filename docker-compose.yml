@@ -1,0 +1,7 @@
+# Local stack. Start:  docker compose --profile core up -d --wait
+# Only the gateway is reachable from the host, at http://localhost:8080
+name: dtps
+include:
+  - path: infrastructure/docker/compose.yaml
+    project_directory: .
+    env_file: infrastructure/docker/images.env

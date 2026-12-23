@@ -24,9 +24,27 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker compose build check
-      - run: docker compose run --rm --no-deps lint
-      - run: docker compose run --rm check
+      - run: scripts/check.sh
+      - run: docker compose run --rm check pytest -p no:cacheprovider tools/toolchain-check/test_platform.py
       - run: docker compose run --rm --no-deps check pip-audit --skip-editable
+
+  stack:
+    # The whole system from a clean checkout, tested through the gateway
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: docker-compose.yml
+      COMPOSE_ENV_FILES: ""
+      DTPS_OTLP_ENDPOINT: http://collector:4318
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core --profile obs up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
+      - run: scripts/e2e.sh e2e
+      - run: scripts/e2e.sh recovery
+      - if: failure()
+        run: docker compose --profile core logs --tail 200
 
   web:
     runs-on: ubuntu-24.04

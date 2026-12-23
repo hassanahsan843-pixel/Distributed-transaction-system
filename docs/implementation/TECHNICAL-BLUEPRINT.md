@@ -1762,7 +1762,9 @@ Multi-stage build with `uv sync --locked`; slim runtime image; user ID 10001; re
 | `ml` | MLflow, training jobs | +3 GB |
 | `chaos` | Toxiproxy | +0.1 GB |
 
-Every container has a memory limit. `full` with `obs` fits within the 16 GB available to Docker on the reference machine. Load tests stop `ml` to leave resources free. These are budgets to verify in Phase 1.
+Every container has a memory limit. `full` with `obs` fits within the 16 GB available to Docker on the reference machine. Load tests stop `ml` to leave resources free. These are budgets to verify with real measurements.
+
+Inside the Compose network, Kafka and Redis have no login yet. SASL/SCRAM with topic permissions (section 7.6) comes with the Kubernetes profile in Phase 9. Until then the stack is for one computer only: the internal network has no route out, and only the gateway and Grafana are published, on `127.0.0.1`.
 
 ### 13.3 Kubernetes resources
 

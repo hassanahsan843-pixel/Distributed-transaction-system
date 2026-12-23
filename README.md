@@ -2,7 +2,7 @@
 
 A platform that moves money between accounts through independent services, records it in a double-entry ledger, recovers from failures and explains every transaction. It uses synthetic data and simulated providers only.
 
-**Status:** Phase 0 is complete. Phase 1 has started: the shared kit has money, identifiers, events, outbox, inbox and database handling. No service has been built yet, so there are no performance or reliability results to report.
+**Status:** Phase 1 is built. People can register, log in and open accounts, and the ledger opens a balance for each account. Transfers do not exist yet (Phase 2), and no performance has been measured.
 
 ## Documents
 
@@ -15,6 +15,14 @@ A platform that moves money between accounts through independent services, recor
 | [Decisions](docs/adr/README.md) | Why the design is the way it is |
 | [Threat model](docs/threat-model/THREAT-MODEL.md), [test strategy](docs/test-strategy/TEST-STRATEGY.md) | Living documents |
 | [API contracts](shared/api-contracts/README.md), [event schemas](shared/event-schemas/README.md) | Machine-checked contracts |
+
+## Run it
+
+```bash
+docker compose --profile core up -d --wait
+```
+
+Then see [the local stack guide](docs/runbooks/LOCAL-STACK.md).
 
 ## Check the repository
 

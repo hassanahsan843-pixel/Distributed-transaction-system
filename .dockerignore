@@ -2,4 +2,10 @@
 !pyproject.toml
 !uv.lock
 !.python-version
-!shared/dtps-kit/pyproject.toml
+!shared/dtps-kit
+!shared/event-schemas
+!services
+!infrastructure/kafka/topics.yaml
+**/tests
+**/__pycache__
+**/*.egg-info

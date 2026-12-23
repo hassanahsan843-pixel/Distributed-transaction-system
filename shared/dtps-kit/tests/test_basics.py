@@ -1,8 +1,10 @@
 import json
 import logging
 import uuid
+from pathlib import Path
 
 import pytest
+from dtps_kit import events
 from dtps_kit.context import NetworkCallInTransaction, forbid_open_transaction, in_transaction
 from dtps_kit.events import Event, InvalidEvent, topic_for, validate
 from dtps_kit.ids import decode, encode, new_id
@@ -66,3 +68,12 @@ def test_network_calls_are_refused_inside_a_transaction() -> None:
             forbid_open_transaction()
     finally:
         in_transaction.reset(token)
+
+
+def test_missing_schemas_stop_the_process(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("DTPS_EVENT_SCHEMAS", str(tmp_path))
+    with pytest.raises(RuntimeError, match="missing"):
+        events._validators.__wrapped__()
+    (tmp_path / "user.registered").mkdir()
+    with pytest.raises(RuntimeError, match="missing"):
+        events._validators.__wrapped__()

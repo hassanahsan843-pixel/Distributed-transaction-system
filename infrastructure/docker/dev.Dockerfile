@@ -15,9 +15,12 @@ WORKDIR /workspace
 USER dev
 COPY pyproject.toml uv.lock .python-version ./
 COPY shared/dtps-kit/pyproject.toml shared/dtps-kit/
+COPY services/identity-service/pyproject.toml services/identity-service/
+COPY services/account-service/pyproject.toml services/account-service/
+COPY services/ledger-service/pyproject.toml services/ledger-service/
 
 FROM base AS dev
-RUN uv sync --locked --no-cache --no-install-workspace
+RUN uv sync --locked --no-cache --all-packages --no-install-workspace
 
 FROM base AS ml
-RUN uv sync --locked --no-cache --no-install-workspace --group ml
+RUN uv sync --locked --no-cache --all-packages --no-install-workspace --group ml
