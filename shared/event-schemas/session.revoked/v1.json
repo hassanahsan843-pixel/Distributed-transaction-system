@@ -43,7 +43,8 @@
             "LOGOUT_ALL",
             "PASSWORD_RESET",
             "USER_SUSPENDED",
-            "REFRESH_REUSE"
+            "REFRESH_REUSE",
+            "ROLES_CHANGED"
           ]
         }
       }

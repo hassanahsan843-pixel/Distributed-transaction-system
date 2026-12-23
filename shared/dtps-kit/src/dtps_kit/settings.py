@@ -1,0 +1,36 @@
+"""Typed settings from `DTPS_` environment variables. A service refuses to start with wrong settings."""
+
+import os
+from typing import Literal, Self
+
+from pydantic import SecretStr, model_validator
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+
+class Settings(BaseSettings):
+    model_config = SettingsConfigDict(
+        env_prefix="DTPS_",
+        extra="ignore",
+        # One file for each secret, for example `dtps_database_url`. Variables take priority
+        secrets_dir=os.environ.get("DTPS_SECRETS_DIR"),
+    )
+
+    environment: Literal["local", "ci", "staging", "production-like"]
+    database_url: SecretStr
+    migration_url: SecretStr | None = None
+    pool_size: int = 5
+    kafka_servers: str = "kafka:9092"
+    redis_url: SecretStr = SecretStr("redis://redis:6379/0")
+    issuer: str = "https://dtps.local"
+    identity_url: str = "http://identity:8000"
+    client_id: str = ""
+    client_secret: SecretStr = SecretStr("")
+    log_level: str = "INFO"
+    otlp_endpoint: str | None = None
+    failpoint: str | None = None
+
+    @model_validator(mode="after")
+    def _safe(self) -> Self:
+        if self.failpoint and self.environment == "production-like":
+            raise ValueError("failpoints are not allowed in this environment")
+        return self

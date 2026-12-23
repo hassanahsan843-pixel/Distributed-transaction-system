@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 from dtps_kit.context import set_correlation_id
 from dtps_kit.db import Database
 from dtps_kit.events import InvalidEvent, event_uuid, validate
+from dtps_kit.tracing import continued
 
 log = logging.getLogger(__name__)
 DUPLICATES = Counter("inbox_duplicates_total", "Events ignored because they were already processed", ["consumer"])
@@ -24,6 +25,12 @@ DEAD = Counter("dlq_messages_total", "Events that could not be processed", ["con
 
 type Envelope = Mapping[str, Any]
 type Handler = Callable[[AsyncConnection, Envelope], Awaitable[None]]
+
+
+def trace_headers(message: Message) -> dict[str, str]:
+    headers = message.headers() or []
+    pairs = headers.items() if isinstance(headers, dict) else headers
+    return {k: v.decode("latin-1") for k, v in pairs if isinstance(v, bytes)}
 
 
 class PermanentError(Exception):
@@ -106,7 +113,8 @@ class EventConsumer:
         while not stop.is_set():
             attempt += 1
             try:
-                await process(self._database, self._name, self._handlers, raw if isinstance(raw, bytes) else b"")
+                with continued(f"consume {message.topic()}", trace_headers(message)):
+                    await process(self._database, self._name, self._handlers, raw if isinstance(raw, bytes) else b"")
                 return True
             except (InvalidEvent, PermanentError) as error:
                 await asyncio.to_thread(self._dead_letter, message, error, attempt)

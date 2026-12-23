@@ -29,7 +29,7 @@ def _field(prefix: str) -> Any:
     return Annotated[
         UUID,
         BeforeValidator(parse),
-        PlainSerializer(lambda value: encode(prefix, value), return_type=str),
+        PlainSerializer(lambda value: encode(prefix, value), return_type=str, when_used="json"),
         WithJsonSchema({"type": "string", "pattern": f"^{prefix}_[0-9a-f]{{32}}$"}),
     ]
 

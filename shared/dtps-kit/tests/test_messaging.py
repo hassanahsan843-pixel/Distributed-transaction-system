@@ -16,7 +16,7 @@ from dtps_kit.consumer import Envelope, EventConsumer, PermanentError, process
 from dtps_kit.db import Database
 from dtps_kit.events import Event, InvalidEvent, publish
 from dtps_kit.ids import encode, new_id
-from dtps_kit.relay import KafkaSender, PermanentSendError, relay_batch, run_relay
+from dtps_kit.relay import KafkaSender, Outgoing, PermanentSendError, relay_batch, run_relay
 from psycopg import sql
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -69,8 +69,8 @@ class FakeSender:
         self.sent: list[int] = []
         self._fail, self._permanent = fail, permanent
 
-    async def send(self, messages: list[tuple[str, str, bytes]]) -> list[Exception | None]:
-        versions = [json.loads(value)["aggregate_version"] for _, _, value in messages]
+    async def send(self, messages: list[Outgoing]) -> list[Exception | None]:
+        versions = [json.loads(value)["aggregate_version"] for _, _, value, _ in messages]
         self.sent += versions
         failure = PermanentSendError("too large") if self._permanent else TimeoutError()
         return [failure if v in self._fail else None for v in versions]
@@ -151,7 +151,7 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
     good = [json.dumps(event(new_id(), v).envelope()).encode() for v in range(1, 6)]
     refused = json.dumps(event(new_id(), 99).envelope()).encode()
     messages = [good[0], b"poison", *good[1:], refused, *good]  # every good event is delivered twice
-    assert await KafkaSender(KAFKA).send([(topic, "k", m) for m in messages]) == [None] * len(messages)
+    assert await KafkaSender(KAFKA).send([(topic, "k", m, {}) for m in messages]) == [None] * len(messages)
 
     attempts: list[int] = []
 

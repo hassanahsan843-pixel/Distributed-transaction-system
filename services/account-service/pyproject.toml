@@ -1,0 +1,10 @@
+[project]
+name = "account-service"
+version = "0.1.0"
+description = "Customer accounts, limits and recipient lookup"
+requires-python = "==3.14.*"
+dependencies = ["dtps-kit"]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"

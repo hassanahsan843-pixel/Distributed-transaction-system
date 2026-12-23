@@ -1147,7 +1147,8 @@ Replication factor is 1 locally, and 3 with `min.insync.replicas = 2` in the Kub
 
 | Event | Producer | Consumers |
 |---|---|---|
-| `user.registered`, `user.verified`, `user.status_changed`, `user.role_changed` | Identity | Account, Notification, Reporting |
+| `user.registered`, `user.verified`, `user.profile_changed`, `user.status_changed`, `user.role_changed` | Identity | Account, Notification, Reporting |
+| `user.registration_repeated` | Identity | Notification |
 | `user.action_token_requested`, `session.revoked` | Identity | Notification |
 | `account.created` | Account | Ledger, Transaction, Risk, Reporting |
 | `account.activated`, `account.status_changed`, `account.limits_changed` | Account | Ledger, Transaction, Notification, Reporting |
@@ -1436,7 +1437,7 @@ A scheduler moves `PENDING` transactions older than 10 minutes and `UNDER_REVIEW
 - **Access token:** JWT, EdDSA, 10 minutes. Claims: `iss`, `aud`, `sub`, `sid`, `roles`, `iat`, `exp`, `jti`. Verifiers fix the algorithm and check issuer and audience.
 - **Keys:** published at JWKS with key IDs; two overlap during rotation.
 - **Refresh token:** 256 random bits, only its SHA-256 stored, 7 days idle, 30 days in total, rotated on every use. Reuse revokes the session. To tolerate two browser tabs, a token reused within 10 seconds from the same session returns `409` instead, and the client tries again.
-- **Revocation:** the session ID goes into a Redis deny-list for 10 minutes. Checked on all money-moving and staff endpoints. If Redis is down, Identity is asked; if that fails, the request is refused.
+- **Revocation:** the session ID goes into a Redis deny-list for 10 minutes. A role change also ends all sessions of the user, so a removed role stops at once. If Redis cannot be written, Identity keeps trying in the background. Checked on all money-moving and staff endpoints. If Redis is down, Identity is asked; if that fails, the request is refused.
 - **Services:** client credentials give a 5-minute token with one audience and minimal scopes.
 
 ### 7.2 Authorisation

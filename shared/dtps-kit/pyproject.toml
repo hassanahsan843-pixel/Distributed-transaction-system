@@ -6,6 +6,8 @@ requires-python = "==3.14.*"
 dependencies = [
     "fastapi", "pydantic", "pydantic-settings", "uvicorn", "sqlalchemy[asyncio]", "psycopg[binary,pool]",
     "redis", "confluent-kafka", "httpx", "pyjwt[crypto]", "jsonschema[format]", "referencing", "prometheus-client",
+    "alembic", "opentelemetry-sdk", "opentelemetry-exporter-otlp-proto-http",
+    "opentelemetry-instrumentation-fastapi", "opentelemetry-instrumentation-httpx",
 ]
 
 [build-system]

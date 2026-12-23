@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/user.profile_changed/v1.json",
+  "title": "user.profile_changed",
+  "description": "The name of a verified user changed. Contains only the masked name.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "user.profile_changed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "identity-service"
+    },
+    "aggregate_type": {
+      "const": "user"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "status",
+        "roles",
+        "masked_name"
+      ],
+      "properties": {
+        "user_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "UNVERIFIED",
+            "SUSPENDED"
+          ]
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Role"
+          }
+        },
+        "masked_name": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "user.profile_changed",
+      "version": 1,
+      "aggregate_type": "user",
+      "aggregate_id": "usr_11111111111111111111111111111111",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "identity-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "user_id": "usr_11111111111111111111111111111111",
+        "status": "ACTIVE",
+        "roles": [
+          "CUSTOMER"
+        ],
+        "masked_name": "A*** H."
+      }
+    }
+  ]
+}

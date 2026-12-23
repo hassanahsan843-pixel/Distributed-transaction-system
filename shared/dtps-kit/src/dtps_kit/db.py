@@ -2,9 +2,11 @@
 
 import asyncio
 import random
-from collections.abc import AsyncIterator, Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from typing import Any
 
+from sqlalchemy import CursorResult, Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
@@ -15,6 +17,18 @@ RETRYABLE = frozenset({"40P01", "40001", "55P03"})  # deadlock, serialisation fa
 
 def sqlstate(error: DBAPIError) -> str | None:
     return getattr(error.orig, "sqlstate", None)
+
+
+async def execute(connection: AsyncConnection, statement: str, **values: Any) -> CursorResult[Any]:
+    return await connection.execute(text(statement), values)
+
+
+async def fetch_one(connection: AsyncConnection, statement: str, **values: Any) -> Row[Any] | None:
+    return (await execute(connection, statement, **values)).one_or_none()
+
+
+async def fetch_all(connection: AsyncConnection, statement: str, **values: Any) -> Sequence[Row[Any]]:
+    return (await execute(connection, statement, **values)).all()
 
 
 class Database:

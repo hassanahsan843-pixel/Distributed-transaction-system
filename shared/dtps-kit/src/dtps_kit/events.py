@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncConnection
 
 from dtps_kit.context import correlation_id
 from dtps_kit.ids import decode, encode, new_id
+from dtps_kit.tracing import current_headers
 
 
 class InvalidEvent(ValueError):
@@ -100,9 +101,10 @@ def event_uuid(envelope: Mapping[str, Any]) -> UUID:
 
 _INSERT = text("""
     INSERT INTO outbox_events (event_id, topic, partition_key, event_type, aggregate_type, aggregate_id,
-                               aggregate_version, payload)
+                               aggregate_version, payload, headers)
     VALUES (:event_id, :topic, :key, :event_type, :aggregate_type, :aggregate_id, :aggregate_version,
-            CAST(:payload AS jsonb))
+            CAST(:payload AS jsonb),
+            CAST(:headers AS jsonb))
 """)
 
 
@@ -122,5 +124,6 @@ async def publish(connection: AsyncConnection, *events: Event) -> None:
                 "aggregate_id": event.aggregate_id,
                 "aggregate_version": event.aggregate_version,
                 "payload": json.dumps(envelope),
+                "headers": json.dumps(current_headers()),
             },
         )

@@ -117,7 +117,7 @@ def test_object_storage_speaks_s3() -> None:
         "s3",
         endpoint_url="http://objects:8333",
         aws_access_key_id="check",
-        aws_secret_access_key="local-check-only",  # noqa: S106
+        aws_secret_access_key="local-check-only",
         region_name="us-east-1",
         config=Config(s3={"addressing_style": "path"}, retries={"max_attempts": 1}),
     )

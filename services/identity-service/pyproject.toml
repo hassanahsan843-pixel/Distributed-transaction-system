@@ -1,0 +1,10 @@
+[project]
+name = "identity-service"
+version = "0.1.0"
+description = "Users, sessions, roles and service tokens"
+requires-python = "==3.14.*"
+dependencies = ["dtps-kit", "argon2-cffi"]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"

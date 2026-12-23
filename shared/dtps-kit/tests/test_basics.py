@@ -49,7 +49,7 @@ def test_logs_drop_unknown_fields_and_exception_text() -> None:
     except ValueError as error:
         info = (type(error), error, error.__traceback__)
     record = logging.LogRecord("x", logging.ERROR, "", 1, "failed", None, info)
-    record.password = "secret-in-field"  # noqa: S105
+    record.password = "secret-in-field"
     account = str(uuid.uuid4())
     record.__dict__["account_id"] = account
     line = JsonFormatter("test").format(record)

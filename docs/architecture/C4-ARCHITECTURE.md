@@ -586,7 +586,10 @@ flowchart LR
     infra --> dom
 ```
 
-`domain` imports nothing from the other layers. `application` defines ports (protocols) that `infrastructure` implements. `import-linter` fails the build when the rule is broken. Services never import each other; they share only `shared/` packages.
+`domain` imports nothing from the other layers. `application` defines ports (protocols) that `infrastructure` implements.
+
+Small services (Identity, Account, Reconciliation, Notification) use one module per layer instead of a folder, and their use cases call SQL directly: `api` → `application` → `domain`. Their rules live mostly in PostgreSQL constraints and locks, so they are tested against a real database, and a repository layer would only hide that. Migrations are part of the package, and one parameterised Dockerfile builds every service image.
+ `import-linter` fails the build when the rule is broken. Services never import each other; they share only `shared/` packages.
 
 ### 10.3 Central domain types
 

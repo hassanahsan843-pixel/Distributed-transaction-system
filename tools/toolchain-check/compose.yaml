@@ -67,7 +67,7 @@ services:
     environment:
       DTPS_TEST_POSTGRES_URL: postgresql://postgres:local-check-only@postgres:5432/postgres
       HYPOTHESIS_STORAGE_DIRECTORY: /tmp/hypothesis
-    command: [pytest, -p, "no:cacheprovider", tools/toolchain-check/test_platform.py, tools/spec-check, shared]
+    command: [pytest, -p, "no:cacheprovider", tools/toolchain-check/test_platform.py, tools/spec-check, shared, services, tests/security]
     depends_on:
       postgres: { condition: service_healthy }
       kafka: { condition: service_started }
@@ -83,7 +83,7 @@ services:
     command:
       - sh
       - -c
-      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit
+      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit services tests
 
   ml:
     <<: *python
