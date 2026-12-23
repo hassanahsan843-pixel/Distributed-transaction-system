@@ -2,7 +2,7 @@
 
 A platform that moves money between accounts through independent services, records it in a double-entry ledger, recovers from failures and explains every transaction. It uses synthetic data and simulated providers only.
 
-**Status:** Phase 3 is built. Money moves between accounts through a double-entry ledger, with approvals, cancellation and reversals, and survives crashes of every service. Events become emails, messages in the application, balance history and an audit log that shows changes. This machine completes about 15 transfers per second. The target of 500 is not demonstrated yet, see the [first measurement](docs/performance-reports/2026-12-23-first-measurement.md).
+**Status:** Phase 4 is built, but its tests on the full stack are not finished ([progress](docs/implementation/IMPLEMENTATION-PLAN.md)). It adds risk rules with reviews, reconciliation, statements and backups. Money moves between accounts through a double-entry ledger, with approvals, cancellation and reversals, and survives crashes of every service. Events become emails, messages in the application, balance history and an audit log that shows changes. This machine completes about 15 transfers per second. The target of 500 is not demonstrated yet, see the [first measurement](docs/performance-reports/2026-12-23-first-measurement.md).
 
 ## Documents
 

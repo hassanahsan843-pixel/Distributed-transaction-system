@@ -13,12 +13,14 @@ topics:
   ledger-service.retry.v1: { partitions: 3 }
   transaction-service.retry.v1: { partitions: 3 }
   notification-service.retry.v1: { partitions: 3 }
+  risk-service.retry.v1: { partitions: 3 }
   reporting-service.retry.v1: { partitions: 3 }
   reporting-audit.retry.v1: { partitions: 3 }
   account-service.dlq.v1: { partitions: 1, retention_days: 30 }
   ledger-service.dlq.v1: { partitions: 1, retention_days: 30 }
   transaction-service.dlq.v1: { partitions: 1, retention_days: 30 }
   notification-service.dlq.v1: { partitions: 1, retention_days: 30 }
+  risk-service.dlq.v1: { partitions: 1, retention_days: 30 }
   reporting-service.dlq.v1: { partitions: 1, retention_days: 30 }
   reporting-audit.dlq.v1: { partitions: 1, retention_days: 30 }
 defaults: { retention_days: 7 }

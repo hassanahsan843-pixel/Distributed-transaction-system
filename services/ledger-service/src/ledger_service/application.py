@@ -27,8 +27,8 @@ from ledger_service.domain import HoldResult, JournalType, LedgerAccount, Postin
 PRODUCER = "ledger-service"
 COMMANDS = Counter("ledger_commands_total", "Commands by result", ["command", "result"])
 REPLAYS = Counter("ledger_command_replayed_total", "Commands that had already been done", ["command"])
-_ENTRY = """SELECT e.id, e.journal_id, j.transaction_id, e.line_no, e.ledger_account_id AS account_id, e.side, e.amount,
-                   e.currency, e.balance_after, j.posted_at
+_ENTRY = """SELECT e.id, e.journal_id, j.journal_type AS type, j.transaction_id, e.line_no,
+                   e.ledger_account_id AS account_id, e.side, e.amount, e.currency, e.balance_after, j.posted_at
               FROM journal_entries e JOIN journal_transactions j ON j.id = e.journal_id"""
 
 

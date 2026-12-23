@@ -117,7 +117,7 @@ static_resources:
                         - match: { safe_regex: { regex: "/api/v1/accounts/[^/]+/balance" } }
                           route: { cluster: ledger, timeout: 15s }
                         - { match: { path_separated_prefix: /api/v1/ledger }, route: { cluster: ledger, timeout: 15s } }
-                        - { match: { safe_regex: { regex: "/api/v1/accounts/[^/]+/balance-history" } }, route: { cluster: reporting, timeout: 15s } }
+                        - { match: { safe_regex: { regex: "/api/v1/accounts/[^/]+/(balance-history|statements)" } }, route: { cluster: reporting, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/accounts }, route: { cluster: account, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/admin/accounts }, route: { cluster: account, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/limit-approvals }, route: { cluster: account, timeout: 15s } }
@@ -128,6 +128,12 @@ static_resources:
                         - { match: { path_separated_prefix: /api/v1/notifications }, route: { cluster: notification, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/notification-preferences }, route: { cluster: notification, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/audit }, route: { cluster: reporting, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/reports }, route: { cluster: reporting, timeout: 15s } }
+                        # Files with a signed link. The storage refuses everything without a valid signature
+                        - match: { prefix: /dtps-reports/, headers: [{ name: ":method", string_match: { exact: GET } }] }
+                          route: { cluster: storage, timeout: 60s }
+                        - { match: { path_separated_prefix: /api/v1/risk }, route: { cluster: risk, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/admin/reconciliation }, route: { cluster: reconciliation, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/ops/dlq }, route: { cluster: reporting, timeout: 15s } }
 
   clusters:
@@ -173,3 +179,24 @@ static_resources:
       load_assignment:
         cluster_name: reporting
         endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: reporting, port_value: 8000 } } } }] }]
+    - name: storage
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: storage
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: storage, port_value: 8333 } } } }] }]
+    - name: risk
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: risk
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: risk, port_value: 8000 } } } }] }]
+    - name: reconciliation
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: reconciliation
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: reconciliation, port_value: 8000 } } } }] }]

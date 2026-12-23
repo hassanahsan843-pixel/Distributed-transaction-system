@@ -1,0 +1,84 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/reconciliation.run_completed/v1.json",
+  "title": "reconciliation.run_completed",
+  "description": "A comparison of all records ended. FAILED: not everything could be read.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "reconciliation.run_completed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "reconciliation-service"
+    },
+    "aggregate_type": {
+      "const": "run"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "run_id",
+        "trigger",
+        "status",
+        "found",
+        "new"
+      ],
+      "properties": {
+        "run_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "trigger": {
+          "enum": [
+            "SCHEDULED",
+            "MANUAL",
+            "RECOVERY"
+          ]
+        },
+        "status": {
+          "enum": [
+            "PASSED",
+            "DISCREPANCIES",
+            "FAILED"
+          ]
+        },
+        "found": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "new": {
+          "type": "integer",
+          "minimum": 0
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "reconciliation.run_completed",
+      "version": 1,
+      "aggregate_type": "run",
+      "aggregate_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "reconciliation-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "run_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+        "trigger": "SCHEDULED",
+        "status": "PASSED",
+        "found": 0,
+        "new": 0
+      }
+    }
+  ]
+}

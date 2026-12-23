@@ -1,4 +1,7 @@
-"""Account, Ledger and Transaction Service together in one process, with real databases and a network that can fail."""
+"""Account, Ledger and Transaction Service together in one process, with real databases and a network that can fail.
+
+Without `risk=True`, every transfer is approved by a stand-in, so that tests of money do not depend on rules.
+"""
 
 import asyncio
 import json
@@ -15,6 +18,7 @@ from dtps_kit.db import execute, fetch_all
 from dtps_kit.ids import decode, encode, new_id
 from invariants import Violation, check_ledger, check_transactions
 from ledger_service.main import service as ledger_service
+from risk_service.main import service as risk_service
 from support import Running, as_service, keys, plain_url, running, signed_in
 from transaction_service.main import service as transaction_service
 from transaction_service.saga import Worker
@@ -29,6 +33,7 @@ class Network(httpx.AsyncBaseTransport):
     def __init__(self, hosts: dict[str, httpx.ASGITransport]) -> None:
         self._hosts = hosts
         self.fault: Callable[[httpx.Request], str | None] = lambda _: None
+        self.risk_decision = "APPROVE"
 
     async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
         if request.url.host == "identity":
@@ -40,6 +45,9 @@ class Network(httpx.AsyncBaseTransport):
         fault = self.fault(request)
         if fault == "lose_request":
             raise httpx.ConnectError("lost request")
+        if request.url.host == "risk" and "risk" not in self._hosts:
+            answer = {"result": self.risk_decision, "mode": "RULES_ONLY", "score": None}
+            return httpx.Response(200, json=answer)
         response = await self._hosts[request.url.host].handle_async_request(request)
         content = b"".join([part async for part in response.stream])  # type: ignore[union-attr]
         if fault == "lose_answer":
@@ -48,7 +56,11 @@ class Network(httpx.AsyncBaseTransport):
 
 
 class Bank:
-    def __init__(self, accounts: Running, ledger: Running, transactions: Running, network: Network) -> None:
+    def __init__(
+        self, accounts: Running, ledger: Running, transactions: Running, network: Network, risk: Running | None = None
+    ) -> None:
+        self.risk = risk
+        self._delivered: dict[str, int] = {}
         self.accounts, self.ledger, self.transactions, self.network = accounts, ledger, transactions, network
         self.http = transactions.http
 
@@ -211,6 +223,18 @@ class Bank:
                     return
                 await asyncio.sleep(0.03)
 
+    async def deliver(self) -> None:
+        """Brings the events of the Transaction and the Risk Service to each other, as Kafka does."""
+        assert self.risk
+        for sender, receiver in ((self.transactions, self.risk), (self.risk, self.transactions)):
+            rows = await sender.rows(
+                "SELECT id, event_type, payload FROM outbox_events WHERE id > :last ORDER BY id",
+                last=self._delivered.get(sender.resources.name, 0),
+            )
+            for row in rows:
+                await receiver.receive(row.payload)
+                self._delivered[sender.resources.name] = row.id
+
     async def lose_leases(self) -> None:
         """What happens 30 seconds after a worker has died."""
         await self.transactions.change(
@@ -226,14 +250,15 @@ self_owner: dict[str, UUID] = {}
 
 
 @asynccontextmanager
-async def opened(check: bool = True, **settings: Any) -> AsyncIterator[Bank]:
+async def opened(check: bool = True, risk: bool = False, **settings: Any) -> AsyncIterator[Bank]:
     async with AsyncExitStack() as stack:
         accounts = await stack.enter_async_context(running(account_service, pool_size=5))
         ledger = await stack.enter_async_context(running(ledger_service, pool_size=12))
-        network = Network({
-            "account": httpx.ASGITransport(accounts.app, raise_app_exceptions=False),
-            "ledger": httpx.ASGITransport(ledger.app, raise_app_exceptions=False),
-        })  # fmt: skip
+        hosts = {"account": accounts, "ledger": ledger}
+        assessor = await stack.enter_async_context(running(risk_service, pool_size=5)) if risk else None
+        if assessor:
+            hosts["risk"] = assessor
+        network = Network({n: httpx.ASGITransport(r.app, raise_app_exceptions=False) for n, r in hosts.items()})
         values = {
             "pool_size": 12,
             "transfers_per_minute": 1_000_000,
@@ -243,7 +268,7 @@ async def opened(check: bool = True, **settings: Any) -> AsyncIterator[Bank]:
         transactions = await stack.enter_async_context(
             running(transaction_service, transport=network, **values | settings)
         )
-        bank = Bank(accounts, ledger, transactions, network)
+        bank = Bank(accounts, ledger, transactions, network, assessor)
         yield bank
         if check:
             bank.network.fault = lambda _: None

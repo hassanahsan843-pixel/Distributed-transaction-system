@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 compose=(docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml)
 groups=("$@")
-[ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" services/notification-service services/reporting-service tests/money/test_transfers.py tests/money/test_crashes.py "tests/money/test_model.py tests/money/test_approvals.py" "tests/security shared" "tools/spec-check")
+[ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" services/notification-service services/reporting-service services/risk-service tests/money/test_reconciliation.py tests/money/test_reviews.py tests/money/test_transfers.py tests/money/test_crashes.py "tests/money/test_model.py tests/money/test_approvals.py" "tests/security shared" "tools/spec-check")
 [ "${groups[*]}" = lint ] || "${compose[@]}" up -d --wait postgres kafka redis >/dev/null 2>&1 || exit 1
 
 logs=$(mktemp -d)
@@ -19,7 +19,7 @@ run() {
   local command="pytest -p no:cacheprovider -q --tb=short --durations=4 $1"
   [ "${REPEAT:-1}" = 1 ] || command="for n in \$(seq $REPEAT); do $command || exit 1; done"
   [ "$1" != lint ] || command='ruff check --no-cache . && ruff format --no-cache --check . &&
-    mypy --cache-dir /tmp/mypy tools/invariant-checker tools/spec-check tools/toolchain-check shared/dtps-kit services tests &&
+    mypy --cache-dir /tmp/mypy tools/invariant-checker tools/spec-check tools/toolchain-check shared/dtps-kit services tests infrastructure/backup &&
     PYTHONPATH=$(printf "%s:" shared/dtps-kit/src services/*/src) lint-imports --no-cache | tail -8'
   docker run --rm -i -m 1200m --cpus "${CPUS:-2}" "${network[@]}" ${DTPS_SEQUENCES:+-e DTPS_SEQUENCES=$DTPS_SEQUENCES} -e HYPOTHESIS_STORAGE_DIRECTORY=/tmp/hypothesis \
     -e DTPS_TEST_POSTGRES_URL=postgresql://postgres:local-check-only@postgres:5432/postgres \

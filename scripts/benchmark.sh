@@ -22,7 +22,7 @@ if [ "${1:-}" = ledger ]; then
 fi
 volume=dtps_benchmark
 normal=(docker compose --profile core)
-trap 'docker volume rm -f "$volume" >/dev/null 2>&1 || true; "${normal[@]}" up -d --no-build --no-deps transaction >/dev/null 2>&1' EXIT
+trap 'python_step rules || echo "the risk rules about frequency are still off"; docker volume rm -f "$volume" >/dev/null 2>&1 || true; "${normal[@]}" up -d --no-build --no-deps transaction >/dev/null 2>&1' EXIT
 
 "${normal[@]}" -f docker-compose.yml -f tests/performance/compose.yaml up -d --no-build --no-deps --wait transaction >/dev/null 2>&1
 docker volume create "$volume" >/dev/null

@@ -16,6 +16,8 @@ COPY services/ledger-service/pyproject.toml services/ledger-service/
 COPY services/transaction-service/pyproject.toml services/transaction-service/
 COPY services/notification-service/pyproject.toml services/notification-service/
 COPY services/reporting-service/pyproject.toml services/reporting-service/
+COPY services/risk-service/pyproject.toml services/risk-service/
+COPY services/reconciliation-service/pyproject.toml services/reconciliation-service/
 # Libraries first: this layer is shared by all services and changes only with the lock file
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-default-groups --all-packages --no-install-workspace
 ARG SERVICE

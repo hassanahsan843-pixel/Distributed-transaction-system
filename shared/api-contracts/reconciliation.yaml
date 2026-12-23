@@ -1,0 +1,392 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Reconciliation Service
+  version: 1.0.0
+  description: Compares the ledger with itself and with the transactions. It only reads their data and never corrects
+    anything.
+servers:
+- url: /
+paths:
+  /api/v1/admin/reconciliation:
+    get:
+      operationId: listRuns
+      summary: Runs, newest first
+      x-permission: reconciliation:read
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Run'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/reconciliation/run:
+    post:
+      operationId: startRun
+      summary: Compare everything now
+      description: '`RUN_IN_PROGRESS`: only one run at a time.'
+      x-permission: reconciliation:run
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '202':
+          description: Started
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/reconciliation/discrepancies:
+    get:
+      operationId: listDiscrepancies
+      summary: Discrepancies, newest first
+      x-permission: reconciliation:read
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - OPEN
+          - INVESTIGATING
+          - RESOLVED
+          - ACCEPTED
+      - name: severity
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - CRITICAL
+          - HIGH
+          - MEDIUM
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Discrepancy'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/reconciliation/discrepancies/{discrepancy_id}:
+    patch:
+      operationId: followUpDiscrepancy
+      summary: Record progress or close a case
+      description: 'Changes no money. `ACCEPTED`: known and explained, so the same figures are not reported again.'
+      x-permission: reconciliation:run
+      security:
+      - userToken: []
+      parameters:
+      - name: discrepancy_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/IfMatch
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - status
+              - note
+              properties:
+                status:
+                  type: string
+                  enum:
+                  - INVESTIGATING
+                  - RESOLVED
+                  - ACCEPTED
+                note:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            ETag:
+              $ref: ./common.yaml#/components/headers/ETag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Discrepancy'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/reconciliation/{run_id}:
+    get:
+      operationId: getRun
+      summary: One run
+      x-permission: reconciliation:read
+      security:
+      - userToken: []
+      parameters:
+      - name: run_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Run'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+  schemas:
+    Run:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - trigger
+      - status
+      - cutoff_at
+      - checks
+      - requested_by
+      - error
+      - started_at
+      - finished_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        trigger:
+          type: string
+          enum:
+          - SCHEDULED
+          - MANUAL
+          - RECOVERY
+        status:
+          type: string
+          enum:
+          - RUNNING
+          - PASSED
+          - DISCREPANCIES
+          - FAILED
+        cutoff_at:
+          type: string
+          format: date-time
+        checks:
+          type: object
+          description: Scope, and the number of discrepancies of each check. At most 1,000 for each check are stored
+            in one run.
+        requested_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        error:
+          type:
+          - string
+          - 'null'
+        started_at:
+          type: string
+          format: date-time
+        finished_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    Discrepancy:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - type
+      - severity
+      - status
+      - entity_id
+      - expected
+      - actual
+      - notes
+      - first_run_id
+      - last_run_id
+      - updated_by
+      - version
+      - detected_at
+      - resolved_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        type:
+          type: string
+          enum:
+          - BALANCE_MISMATCH
+          - HOLD_MISMATCH
+          - UNBALANCED_JOURNAL
+          - TRIAL_BALANCE
+          - MISSING_JOURNAL
+          - UNEXPECTED_JOURNAL
+          - AMOUNT_MISMATCH
+          - DUPLICATE_POSTING
+          - STUCK_TRANSACTION
+          - ORPHAN_HOLD
+          - VERSION_GAP
+        severity:
+          type: string
+          enum:
+          - CRITICAL
+          - HIGH
+          - MEDIUM
+        status:
+          type: string
+          enum:
+          - OPEN
+          - INVESTIGATING
+          - RESOLVED
+          - ACCEPTED
+        entity_id:
+          type:
+          - string
+          - 'null'
+          format: uuid
+        expected:
+          type: object
+        actual:
+          type: object
+        notes:
+          type: array
+          items:
+            type: object
+        first_run_id:
+          type: string
+          format: uuid
+        last_run_id:
+          type: string
+          format: uuid
+        updated_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        version:
+          type: integer
+        detected_at:
+          type: string
+          format: date-time
+        resolved_at:
+          type:
+          - string
+          - 'null'
+          format: date-time

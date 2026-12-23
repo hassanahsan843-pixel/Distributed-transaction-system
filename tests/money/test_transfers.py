@@ -38,7 +38,7 @@ async def test_transfer_from_request_to_completion(bank: Bank) -> None:
         "PENDING", "VALIDATING", "RISK_CHECK", "PROCESSING", "POSTED", "COMPLETED",
     ]  # fmt: skip
     assert "risk" not in seen
-    assert (await bank.show(body["id"]))["risk"]["mode"] == "SKIPPED"
+    assert (await bank.show(body["id"]))["risk"] == {"mode": "RULES_ONLY", "decision": "APPROVE", "score": None}
     events = [e for e in await bank.transactions.events() if e["aggregate_id"] == body["id"]]
     assert [e["event_type"].split(".")[1] for e in events] == ["created", "posted", "completed"]
     assert len({e["correlation_id"] for e in events}) == 1

@@ -3,7 +3,7 @@ name = "reporting-service"
 version = "0.1.0"
 description = "Read models, audit log and dead letters"
 requires-python = "==3.14.*"
-dependencies = ["dtps-kit"]
+dependencies = ["dtps-kit[storage]"]
 
 [build-system]
 requires = ["uv_build>=0.13.7,<0.14"]

@@ -17,6 +17,7 @@ from transaction_service.saga import Clients, Orchestrator, Worker
 class TransactionSettings(Settings):
     account_url: str = "http://account:8000"
     ledger_url: str = "http://ledger:8000"
+    risk_url: str = "http://risk:8000"
     transfers_per_minute: int = Field(default=30, ge=1)
     max_open_transactions: int = Field(default=5000, ge=1)
     # Workflows at once in the API process, which starts new transfers without waiting. 0 leaves them to `saga`
@@ -34,6 +35,7 @@ def configure(resources: Resources) -> None:
     clients = Clients(
         resources.client("account-service", settings.account_url),
         resources.client("ledger-service", settings.ledger_url),
+        resources.client("risk-service", settings.risk_url),
     )
     orchestrator = Orchestrator(resources.db, clients)
     worker = Worker(resources.db, orchestrator, settings.api_workers or settings.saga_workers)

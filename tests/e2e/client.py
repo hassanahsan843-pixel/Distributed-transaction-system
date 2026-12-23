@@ -4,12 +4,14 @@ import asyncio
 import os
 import re
 import uuid
-from collections.abc import Awaitable, Callable
+from collections.abc import Awaitable, Callable, Iterator
+from contextlib import contextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
 import httpx
+import psycopg
 from redis.asyncio import Redis
 
 GATEWAY = os.environ.get("DTPS_GATEWAY", "http://gateway:8080")
@@ -37,6 +39,29 @@ def ready_for_kills() -> None:
 def kill_rounds() -> int:
     """How many rounds of kills scripts/e2e.sh has finished. The work must go on until the last one."""
     return len(KILLED.read_text("utf-8").split()) if KILLED.exists() else 0
+
+
+def database(service: str) -> str:
+    return (SECRETS / f"{service}/dtps_database_url").read_text("utf-8").replace("+psycopg", "")
+
+
+def frequency_rules(enabled: bool) -> None:
+    """Adds a new version of each rule about frequency, which is all that a change of a rule ever is."""
+    copy = """INSERT INTO risk_rules (code, version, parameters, action, enabled, created_by)
+              SELECT DISTINCT ON (code) code, version + 1, parameters, action, %s, created_by FROM risk_rules
+               WHERE code IN ('HIGH_FREQUENCY','EXTREME_FREQUENCY','REPEATED_FAILURES') ORDER BY code, version DESC"""
+    with psycopg.connect(database("risk"), autocommit=True) as connection:
+        connection.execute(copy, (enabled,))
+
+
+@contextmanager
+def many_transfers_allowed() -> Iterator[None]:
+    """A few accounts send hundreds of transfers in these tests, which the rules rightly stop."""
+    frequency_rules(False)
+    try:
+        yield
+    finally:
+        frequency_rules(True)
 
 
 async def until[T](check: Callable[[], Awaitable[T | None]], seconds: float = 20) -> T:

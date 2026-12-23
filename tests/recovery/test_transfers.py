@@ -9,13 +9,14 @@ import httpx
 import pytest
 from e2e.client import (
     GATEWAY,
-    SECRETS,
     administrator,
     customer,
+    database,
     employee,
     finished,
     funded_account,
     kill_rounds,
+    many_transfers_allowed,
     ready_for_kills,
     reset_limits,
     transfer,
@@ -25,11 +26,12 @@ from invariants import check_ledger, check_transactions
 pytestmark = pytest.mark.recovery
 
 
-def database(service: str) -> str:
-    return (SECRETS / f"{service}/dtps_database_url").read_text("utf-8").replace("+psycopg", "")
-
-
 async def test_money_moves_once_while_everything_is_killed() -> None:
+    with many_transfers_allowed():
+        await transfers_and_kills()
+
+
+async def transfers_and_kills() -> None:
     await reset_limits()
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=10) as http:
         admin = await administrator(http)

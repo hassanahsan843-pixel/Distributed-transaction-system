@@ -6,6 +6,7 @@
 !shared/event-schemas
 !services
 !infrastructure/kafka/topics.yaml
+!infrastructure/backup/
 **/tests
 **/__pycache__
 **/*.egg-info

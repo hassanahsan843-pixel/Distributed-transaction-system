@@ -66,8 +66,20 @@ x-notification: &notification
 x-reporting: &reporting
   image: dtps-reporting:local
   pull_policy: never
-  environment: { <<: *environment, DTPS_CLIENT_ID: reporting-service, DTPS_POOL_SIZE: "8" }
+  environment: { <<: *environment, DTPS_CLIENT_ID: reporting-service, DTPS_POOL_SIZE: "8", DTPS_S3_ACCESS_KEY: reporting }
   volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: reporting } }]
+
+x-risk: &risk
+  image: dtps-risk:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: risk-service }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: risk } }]
+
+x-reconciliation: &reconciliation
+  image: dtps-reconciliation:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: reconciliation-service }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: reconciliation } }]
 
 services:
   # Infrastructure
@@ -82,18 +94,28 @@ services:
       args: { <<: *args, SERVICE: identity }
     user: "0"
     network_mode: none
-    entrypoint: [python, -m, dtps_kit.local_secrets, /secrets]
-    volumes: ["secrets:/secrets"]
+    entrypoint: [python, -m, dtps_kit.local_secrets, /secrets, /archive]
+    volumes: ["secrets:/secrets", "wal:/archive"]
 
   postgres:
     profiles: [core, full]
     image: ${POSTGRES_IMAGE}
-    command: [postgres, -c, max_connections=200, -c, shared_buffers=128MB]
+    command:
+      - postgres
+      - -cmax_connections=200
+      - -cshared_buffers=128MB
+      - -chba_file=/etc/postgresql/pg_hba.conf
+      # A finished segment, or after a minute an unfinished one, goes to the volume that `backup` empties
+      - -carchive_mode=on
+      - -carchive_timeout=60s
+      - -carchive_command=cp %p /archive/.%f && sync /archive/.%f && mv /archive/.%f /archive/%f
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/postgres/password
       POSTGRES_INITDB_ARGS: --auth-host=scram-sha-256
     volumes:
       - postgres:/var/lib/postgresql
+      - wal:/archive
+      - ./infrastructure/postgres/pg_hba.conf:/etc/postgresql/pg_hba.conf:ro
       - { type: volume, source: secrets, target: /run/secrets/postgres, read_only: true, volume: { subpath: postgres } }
     depends_on: { secrets: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres], interval: 15s, retries: 5, start_period: 120s, start_interval: 2s }
@@ -133,6 +155,51 @@ services:
     healthcheck: { test: [CMD, redis-cli, ping], interval: 15s, retries: 5, start_period: 60s, start_interval: 2s }
     restart: unless-stopped
     mem_limit: 160m
+    networks: [internal]
+
+  backup:
+    <<: *hardened
+    profiles: [core, full]
+    image: dtps-backup:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: infrastructure/backup/Dockerfile
+      args: { POSTGRES_IMAGE: "${POSTGRES_IMAGE}" }
+    volumes:
+      - wal:/archive
+      - backup:/work
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: backup } }
+    depends_on:
+      databases: { condition: service_completed_successfully }
+      storage-setup: { condition: service_completed_successfully }
+    restart: unless-stopped
+    mem_limit: 192m
+    networks: [internal]
+
+  storage:
+    profiles: [core, full]
+    image: ${OBJECT_STORAGE_IMAGE}
+    # Each part of the system has its own key, which opens only its own buckets
+    command: [server, -dir=/data, -s3, -s3.config=/run/secrets/storage/s3.json, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=256, -volume.max=40]
+    volumes:
+      - storage:/data
+      - { type: volume, source: secrets, target: /run/secrets/storage, read_only: true, volume: { subpath: storage } }
+    depends_on: { secrets: { condition: service_completed_successfully } }
+    restart: unless-stopped
+    mem_limit: 384m
+    networks: [internal, edge]
+
+  storage-setup:
+    <<: *hardened
+    profiles: [core, full]
+    image: dtps-reporting:local
+    pull_policy: never
+    entrypoint: [python, -m, dtps_kit.storage, dtps-reports, dtps-audit, dtps-backups]
+    environment: { DTPS_SECRETS_DIR: /run/secrets/dtps, DTPS_S3_ACCESS_KEY: admin }
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: storage-setup } }
+    depends_on: { storage: { condition: service_started } }
     networks: [internal]
 
   mail:
@@ -245,6 +312,32 @@ services:
     depends_on: { databases: { condition: service_completed_successfully } }
     networks: [internal]
 
+  risk-setup:
+    <<: [*hardened, *risk]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: risk }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: risk-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
+  reconciliation-setup:
+    <<: [*hardened, *reconciliation]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: reconciliation }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: reconciliation-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
   # Services
 
   identity:
@@ -327,6 +420,32 @@ services:
       reporting-setup: { condition: service_completed_successfully }
       topics: { condition: service_completed_successfully }
 
+  risk:
+    <<: [*service, *risk]
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { risk-setup: { condition: service_completed_successfully } }
+
+  risk-background:
+    <<: [*service, *risk]
+    command: [background] # relay, consumer and scheduled jobs in one process, to save memory on one computer
+    depends_on:
+      risk-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
+  reconciliation:
+    <<: [*service, *reconciliation]
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { reconciliation-setup: { condition: service_completed_successfully } }
+
+  reconciliation-background:
+    <<: [*service, *reconciliation]
+    command: [background] # relay, schedule and comparisons in one process, to save memory on one computer
+    depends_on:
+      reconciliation-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
   gateway:
     <<: *hardened
     profiles: [core, full]
@@ -396,8 +515,12 @@ networks:
 
 volumes:
   secrets:
-  postgres:
+  # scripts/restore.sh puts restored data into a new volume and writes its name into .env
+  postgres: { name: "${DTPS_POSTGRES_VOLUME:-dtps_postgres}" }
+  wal:
+  backup:
   kafka:
   redis:
+  storage:
   tempo:
   prometheus:

@@ -406,7 +406,7 @@ Components: event consumer, template renderer, preference manager, channel adapt
 |---|---|
 | APIs | `/api/v1/notifications`, `/api/v1/notification-preferences` |
 | Produces | `notification.delivery_failed` |
-| Consumes | `transaction.*`, `user.*`, `account.status_changed`, `reconciliation.discrepancy_detected` |
+| Consumes | `transaction.*`, `user.*`, `account.*`, `session.revoked`. Staff hear of discrepancies through the alert `LedgerInvariantBroken`, not from here |
 | Dependencies | PostgreSQL, Identity (contact address and single-use link tokens, fetched at send time), simulated mail server |
 | Failure behaviour | Messages queue in its database and are retried for up to 24 hours |
 | Permissions | No access to financial APIs |

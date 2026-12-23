@@ -678,6 +678,18 @@ CREATE TABLE risk_rules (
     created_at timestamptz NOT NULL DEFAULT now(),
     PRIMARY KEY (code, version)
 );
+INSERT INTO risk_rules (code, version, parameters, action, created_by)
+SELECT code, 1, parameters::jsonb, action, '00000000-0000-7000-8000-000000000000' FROM (VALUES
+    ('LARGE_AMOUNT',        '{"amount": "5000", "times": 5}',                        'REVIEW'),
+    ('HIGH_FREQUENCY',      '{"count": 10}',                                         'REVIEW'),
+    ('EXTREME_FREQUENCY',   '{"count": 50}',                                         'REJECT'),
+    ('DORMANT_ACTIVITY',    '{"amount": "1000", "days": 90}',                        'REVIEW'),
+    ('UNUSUAL_TIME',        '{"amount": "1000", "min_history": 100, "percent": 1}',  'REVIEW'),
+    ('REPEATED_FAILURES',   '{"count": 5}',                                          'REVIEW'),
+    ('NEW_RECIPIENT_LARGE', '{"amount": "2000"}',                                    'REVIEW'),
+    ('RAPID_PASS_THROUGH',  '{"amount": "1000", "percent": 80}',                     'REVIEW'),
+    ('NEW_ACCOUNT_LARGE',   '{"amount": "1000", "days": 7}',                         'REVIEW')
+) AS rules (code, parameters, action);
 CREATE TABLE risk_reviews (
     id                  uuid PRIMARY KEY,
     transaction_id      uuid        NOT NULL UNIQUE,
@@ -697,6 +709,7 @@ CREATE TABLE risk_reviews (
 CREATE INDEX risk_reviews_queue_idx ON risk_reviews (created_at) WHERE status IN ('OPEN','ESCALATED');
 CREATE TABLE risk_transactions (
     transaction_id         uuid PRIMARY KEY,
+    type                   text          NOT NULL,
     source_account_id      uuid          NOT NULL,
     destination_account_id uuid          NOT NULL,
     amount                 numeric(20,4) NOT NULL,
@@ -1202,7 +1215,7 @@ Replication factor is 1 locally, and 3 with `min.insync.replicas = 2` in the Kub
 | `transaction.created`, `transaction.under_review`, `transaction.posted`, `transaction.completed`, `transaction.rejected`, `transaction.failed`, `transaction.cancelled`, `transaction.expired`, `transaction.reversed` | Transaction | Risk, Notification, Reporting |
 | `risk.assessment_completed` | Risk | Reporting |
 | `risk.review_decided` | Risk | Transaction, Reporting |
-| `reconciliation.run_completed`, `reconciliation.discrepancy_detected` | Reconciliation | Reporting, Notification |
+| `reconciliation.run_completed`, `reconciliation.discrepancy_detected` | Reconciliation | Reporting (dashboards, Phase 6) |
 | `notification.delivery_failed` | Notification | Reporting |
 | `audit.recorded` | All | Reporting (audit) |
 
@@ -1362,7 +1375,7 @@ For an approved transfer the status is `RISK_CHECK` during `RISK`, and `PROCESSI
 
 `ALREADY_CAPTURED` cannot occur if the rules hold, because compensation starts only after a definite refusal or before posting was attempted. It is still handled, never ignored.
 
-A worker also runs inside the API process, so an accepted transfer starts at once. The `saga` command adds workers that scale separately. Until the Risk Service exists (Phase 4), the `RISK` step records `risk_mode = SKIPPED`.
+A worker also runs inside the API process, so an accepted transfer starts at once. The `saga` command adds workers that scale separately. A decision of an analyst arrives as the event `risk.review_decided`. If the transaction is no longer `UNDER_REVIEW`, the decision changes nothing and is recorded in the audit log.
 
 A recipient sees a transfer only when it is `POSTED`, `COMPLETED` or `REVERSED`. Refused attempts of the sender stay private.
 
@@ -1412,10 +1425,10 @@ BEGIN
   INSERT INTO inbox_events ON CONFLICT DO NOTHING    -> conflict: already done, skip the effect
   apply effect; projections use: ... WHERE stored.version < event.aggregate_version
 COMMIT
-commit Kafka offset                                  (enable.auto.commit = false)
+store the offset; the client library commits stored offsets every second (enable.auto.offset.store = false)
 ```
 
-A crash before the database commit means the event is processed again in full. A crash between the two commits means it is redelivered and the inbox skips it. Consumers use cooperative rebalancing, finish or abandon work when partitions are revoked, and stop fetching when their local queue is full (backpressure).
+A crash before the database commit means the event is processed again in full. A crash between the two commits means it is redelivered and the inbox skips it. The commit does not wait for an answer: a waiting commit blocked a consumer when Kafka hung during the Phase 4 tests. Consumers use cooperative rebalancing, finish or abandon work when partitions are revoked, and stop fetching when their local queue is full (backpressure).
 
 **Dead letters.** The Reporting Service stores the content of all DLQ topics in `dead_letters`. An operator sees them at `/ops/dlq` and replays one with `POST /ops/dlq/{id}/replay`: the original event goes to the retry topic of the consumer that failed, and only there. The inbox still protects against a second effect. Replay is audited. Messages that are not JSON cannot be replayed.
 
@@ -1442,6 +1455,10 @@ R1 to R4, R7 and R10 run inside one `REPEATABLE READ` snapshot of `ledger_db`, s
 
 `fingerprint = type + entity` allows one open discrepancy per problem. A later run updates its amounts and `last_run_id` instead of creating another, even when the figures have moved. Large tables are compared incrementally every 5 minutes (changed accounts) and fully every night.
 
+The service reads the views of `recon_v1` through the role `recon_reader`, which has no other rights. The row with status `RUNNING` is also the order to carry the run out, so a crash loses nothing. A run by a person or after a recovery is always full, and the schedule makes the first run after 02:00 UTC full. "Changed" is found through the primary keys, because identifiers contain their time of creation. One check stores at most 1,000 discrepancies in a run. A discrepancy that was `ACCEPTED` is not reported again while its figures stay the same. A `RECOVERY` run takes the newest time found in the restored databases instead of the clock.
+
+If a source cannot be read, the run is `FAILED`, never `PASSED`. R8 reports a transaction that has not moved for 15 minutes, or 24 hours and 15 minutes under review.
+
 Testing needs a corrupted ledger, which the constraints prevent. Tests therefore disable triggers as the owner role, in a throwaway database only.
 
 ### 6.10 Risk decision
@@ -1461,11 +1478,15 @@ decision = REJECT  if score >= t_reject
 | `HIGH_FREQUENCY` | More than 10 outgoing transfers in 1 hour | REVIEW |
 | `EXTREME_FREQUENCY` | More than 50 outgoing transfers in 1 hour | REJECT |
 | `DORMANT_ACTIVITY` | No activity for 90 days, then over 1,000.00 | REVIEW |
-| `UNUSUAL_TIME` | Hour seen in less than 1% of history, and over 1,000.00 | REVIEW |
+| `UNUSUAL_TIME` | Hour seen in less than 1% of at least 100 earlier transfers, and over 1,000.00 | REVIEW |
 | `REPEATED_FAILURES` | 5 or more rejected attempts in 1 hour | REVIEW |
 | `NEW_RECIPIENT_LARGE` | First transfer to the recipient, and over 2,000.00 | REVIEW |
-| `RAPID_PASS_THROUGH` | More than 80% of funds received in the last hour leave again | REVIEW |
+| `RAPID_PASS_THROUGH` | More than 80% of funds received in the last hour leave again, and over 1,000.00 | REVIEW |
 | `NEW_ACCOUNT_LARGE` | Account under 7 days old, and over 1,000.00 | REVIEW |
+
+Only a `TRANSFER` is assessed. Deposits, reversals and adjustments come from staff and record `risk_mode = SKIPPED`. A rule is changed by a new version in `risk_rules`; `rules_version` is a hash of all active rules, so a stored decision can be explained later. Until the model exists (Phase 7), every assessment has `mode = RULES_ONLY` and no score.
+
+If the service does not answer, the Transaction Service applies FR-08.6. The Risk Service finds transfers without an assessment by itself and stores one with `kind = RESCORE`. This never changes a transaction; a late `REJECT` or `REVIEW` is visible in `risk_decisions_total` and in the audit log.
 
 The features come from Risk's own event-fed tables, which can lag by a few seconds. Two rapid transfers might both miss `HIGH_FREQUENCY`; the daily limit and balance checks do not depend on this data.
 
@@ -1813,8 +1834,8 @@ Multi-stage build with `uv sync --locked`; slim runtime image; user ID 10001; re
 
 | Profile | Contents | Memory target |
 |---|---|---|
-| `core` | PostgreSQL, Kafka (1 broker), Redis, Envoy, Identity, Account, Transaction, Ledger, Notification, Reporting, Mailpit | 6 GB |
-| `full` | `core` + Risk, Reconciliation, object storage, web apps | 8 GB |
+| `core` | PostgreSQL, Kafka (1 broker), Redis, Envoy, all services, object storage, Mailpit | 6 GB |
+| `full` | `core` + web apps | 8 GB |
 | `obs` | Collector, Prometheus, Grafana, Loki, Tempo, Alertmanager | +2 GB |
 | `ml` | MLflow, training jobs | +3 GB |
 | `chaos` | Toxiproxy | +0.1 GB |
@@ -1977,7 +1998,7 @@ Each report has: commit, date, hardware, container limits, configuration, datase
 ## 17. Runbooks and recovery
 
 ### 17.1 Backups
-Physical base backup daily and continuous WAL archiving to object storage with a tool such as pgBackRest or WAL-G (chosen in Phase 0). `archive_timeout = 60s` keeps the RPO within 5 minutes. Kept for 14 days. A restore is tested weekly by a job that also runs the invariant checker; an untested backup does not count. A backup stored on the same disk does not protect against losing that disk, so one copy goes elsewhere.
+Physical base backup daily and continuous WAL archiving to object storage with `infrastructure/backup/backup.py`, a small job around `pg_basebackup` and `pg_verifybackup`. WAL-G and pgBackRest are the choice for databases that need incremental or parallel backups. `archive_timeout = 60s` keeps the RPO within 5 minutes. Kept for 14 days. `scripts/restore.sh check` restores the newest backup into a throwaway server and runs the invariant checker. A weekly job for it follows with the Kubernetes deployment (Phase 9); an untested backup does not count. A backup stored on the same disk does not protect against losing that disk, so one copy goes elsewhere.
 
 ### 17.2 Runbook list
 
@@ -1997,6 +2018,8 @@ Physical base backup daily and continuous WAL archiving to object storage with a
 Each has: symptoms, impact, first checks, actions, verification, follow-up. Incidents get a blameless review with corrective actions.
 
 ### 17.3 RB-06 outline: restore to a point in time
+`scripts/restore.sh full [TIME]` does these steps, see [the runbook](../runbooks/RB-06-RESTORE.md).
+
 1. Stop intake at the gateway; stop saga workers, relays and consumers.
 2. Choose one target time T. All service databases share one PostgreSQL server, so one restore brings them all to T.
 3. Restore to a **new** instance. Keep the damaged one.

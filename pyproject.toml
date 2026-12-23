@@ -91,6 +91,11 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 "**/test_*.py" = ["S101", "S105", "S106", "S608", "ASYNC110"]
 "tests/support.py" = ["S101", "S106", "S311"]
 "tests/bank.py" = ["S101", "S311", "ASYNC110"]
+"tests/money/test_reconciliation.py" = ["S101", "S105", "S106", "S608", "ASYNC110", "S311"]
+# Constant statements that share parts. Every value is a parameter
+"services/reconciliation-service/src/reconciliation_service/checks.py" = ["S608"]
+# Fixed commands of the PostgreSQL image
+"infrastructure/backup/backup.py" = ["S603", "S607"]
 "tests/performance/*.py" = ["S101", "S311"]
 "tests/e2e/client.py" = ["S101", "S105"]
 "tests/recovery/*.py" = ["S311"]
@@ -98,7 +103,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 
 [tool.mypy]
 strict = true
-mypy_path = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
+mypy_path = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "services/risk-service/src", "services/reconciliation-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
 explicit_package_bases = true
 python_version = "3.14"
 
@@ -107,7 +112,7 @@ module = ["numpy.*", "pandas.*", "shap.*", "torch.*", "mlflow.*", "lightgbm.*", 
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-pythonpath = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
+pythonpath = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "services/risk-service/src", "services/reconciliation-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
 testpaths = ["tools", "tests", "shared", "services"]
 addopts = "--strict-markers --import-mode=importlib"
 asyncio_mode = "auto"
@@ -120,18 +125,18 @@ markers = [
 
 # Architecture rules (C4 section 10.2). Run with `lint-imports`
 [tool.importlinter]
-root_packages = ["dtps_kit", "identity_service", "account_service", "ledger_service", "transaction_service", "notification_service", "reporting_service"]
+root_packages = ["dtps_kit", "identity_service", "account_service", "ledger_service", "transaction_service", "notification_service", "reporting_service", "risk_service", "reconciliation_service"]
 
 [[tool.importlinter.contracts]]
 name = "Services never import each other"
 type = "independence"
-modules = ["identity_service", "account_service", "ledger_service", "transaction_service", "notification_service", "reporting_service"]
+modules = ["identity_service", "account_service", "ledger_service", "transaction_service", "notification_service", "reporting_service", "risk_service", "reconciliation_service"]
 
 [[tool.importlinter.contracts]]
 name = "The kit knows no service"
 type = "forbidden"
 source_modules = ["dtps_kit"]
-forbidden_modules = ["identity_service", "account_service", "ledger_service", "transaction_service", "notification_service", "reporting_service"]
+forbidden_modules = ["identity_service", "account_service", "ledger_service", "transaction_service", "notification_service", "reporting_service", "risk_service", "reconciliation_service"]
 
 [[tool.importlinter.contracts]]
 name = "Layers"
@@ -143,6 +148,16 @@ containers = ["identity_service", "account_service", "ledger_service", "notifica
 name = "Layers of the Reporting Service"
 type = "layers"
 layers = ["reporting_service.main", "reporting_service.api : reporting_service.rebuild", "reporting_service.application : reporting_service.projections : reporting_service.audit_log : reporting_service.dead_letters"]
+
+[[tool.importlinter.contracts]]
+name = "Layers of the Reconciliation Service"
+type = "layers"
+layers = ["reconciliation_service.main", "reconciliation_service.api", "reconciliation_service.application", "reconciliation_service.checks", "reconciliation_service.domain"]
+
+[[tool.importlinter.contracts]]
+name = "Layers of the Risk Service"
+type = "layers"
+layers = ["risk_service.main", "risk_service.api : risk_service.messaging", "risk_service.application", "risk_service.domain"]
 
 [[tool.importlinter.contracts]]
 name = "Layers of the Transaction Service"

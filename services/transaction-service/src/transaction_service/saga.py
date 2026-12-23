@@ -30,8 +30,23 @@ from prometheus_client import Counter, Gauge, Histogram
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from transaction_service.domain import GIVE_UP_AFTER, HOLD_SECONDS, SYSTEM_ACCOUNTS
-from transaction_service.store import LostRace, change_status, debits_system, release_limits, reserve_limit
+from transaction_service.domain import (
+    FALLBACK_AMOUNT,
+    FALLBACK_DAILY,
+    GIVE_UP_AFTER,
+    HOLD_SECONDS,
+    REVIEW_HOLD_SECONDS,
+    REVIEW_WITHIN,
+    SYSTEM_ACCOUNTS,
+)
+from transaction_service.store import (
+    LostRace,
+    assessed,
+    change_status,
+    debits_system,
+    release_limits,
+    reserve_limit,
+)
 
 log = logging.getLogger(__name__)
 STEPS = Counter("saga_steps_total", "Steps by result", ["step", "result"])
@@ -47,9 +62,10 @@ TOTAL_TIME = Histogram(
 RECOVERED = Counter("saga_recovered_total", "Workflows taken over after a lease ran out")
 CRITICAL = Counter("saga_already_captured_total", "Compensation found posted money. Always a defect")
 ACTIVE = Gauge("saga_active", "Workflows in progress in this process")
+FALLBACKS = Counter("risk_fallback_total", "Transfers decided without the Risk Service", ["decision"])
 LEASE = 30.0
 
-Next = Literal["VALIDATE", "RISK", "RESERVE", "POST", "FINALISE", "COMPENSATE", "DONE"]
+Next = Literal["VALIDATE", "RISK", "RESERVE", "AWAIT_REVIEW", "POST", "FINALISE", "COMPENSATE", "DONE"]
 
 
 @dataclass
@@ -67,10 +83,10 @@ class NotNow(Exception):
 
 
 class Clients:
-    """The three services that the workflow calls. Timeouts and attempts: C4 section 5.1."""
+    """The services that the workflow calls. Timeouts and attempts: C4 section 5.1."""
 
-    def __init__(self, account: ServiceClient, ledger: ServiceClient) -> None:
-        self._account, self._ledger = account, ledger
+    def __init__(self, account: ServiceClient, ledger: ServiceClient, risk: ServiceClient) -> None:
+        self._account, self._ledger, self._risk = account, ledger, risk
 
     @staticmethod
     async def _ask(call: Awaitable[Any]) -> Any:
@@ -98,6 +114,18 @@ class Clients:
         }
         path = "/internal/v1/accounts/validate-transfer"
         return dict(await self._ask(self._account.call("POST", path, "account:validate", body, within=1, attempts=3)))
+
+    async def assess(self, row: Any) -> dict[str, Any]:
+        body = {
+            "transaction_id": encode("txn", row.id),
+            "source_account_id": encode("acc", row.source_account_id),
+            "destination_account_id": encode("acc", row.destination_account_id),
+            "amount": str(Money(row.amount, row.currency)),
+            "currency": row.currency,
+            "created_at": row.created_at.isoformat(),
+        }
+        call = self._risk.call("POST", "/internal/v1/assessments", "risk:assess", body, within=0.5, attempts=2)
+        return dict(await self._ask(call))
 
     async def hold(self, row: Any, seconds: int) -> str:
         body = {
@@ -203,7 +231,7 @@ class Orchestrator:
             step=step,
             status=status,
             attempted=post_attempted,
-            done=step == "DONE",
+            done=step in {"DONE", "AWAIT_REVIEW"},
             lease=LEASE,
             id=saga.transaction.id,
             version=saga.version,
@@ -300,17 +328,78 @@ class Orchestrator:
             await self._refuse(saga, "REJECTED", "LIMIT_EXCEEDED", hold_possible=False)
 
     async def _risk(self, saga: Saga) -> None:
-        # The Risk Service arrives in Phase 4. The record shows that nobody has assessed the transaction
-        await self._save(
-            saga, "RESERVE", lambda c: change_status(c, saga.transaction, "PROCESSING", risk_mode="SKIPPED")
-        )
+        row = saga.transaction
+        if row.type != "TRANSFER":  # started by staff, with a second person where it matters
+            await self._save(saga, "RESERVE", lambda c: change_status(c, row, "PROCESSING", risk_mode="SKIPPED"))
+            return
+        try:
+            answer = await self._clients.assess(row)
+        except NotNow:
+            # Silence is neither an approval nor a refusal (BR-19)
+            await self._decide_alone(saga)
+            return
+        failpoint("saga.before_save_risk")
+        found = {"risk_mode": answer["mode"], "risk_decision": answer["result"], "risk_score": answer["score"]}
+        match answer["result"]:
+            case "APPROVE":
+                await self._save(saga, "RESERVE", lambda c: change_status(c, row, "PROCESSING", **found))
+            case "REVIEW":
+                await self._save(saga, "RESERVE", lambda c: assessed(c, row, **found))
+            case _:
+
+                async def refuse(connection: AsyncConnection) -> Any:
+                    changed = await change_status(connection, row, "REJECTED", "RISK_REJECTED", **found)
+                    await release_limits(connection, row.id)
+                    return changed
+
+                await self._save(saga, "DONE", refuse, status="COMPENSATED")
+
+    async def _decide_alone(self, saga: Saga) -> None:
+        """The policy without the Risk Service (FR-08.6): small, to a known recipient, and little of it each day."""
+        row = saga.transaction
+
+        async def approve(connection: AsyncConnection) -> Any:
+            known = await fetch_one(
+                connection,
+                """SELECT 1 AS one FROM transactions WHERE source_account_id = :source AND type = 'TRANSFER'
+                      AND destination_account_id = :destination AND status = 'COMPLETED' LIMIT 1""",
+                source=row.source_account_id,
+                destination=row.destination_account_id,
+            )
+            if row.amount > FALLBACK_AMOUNT or known is None:
+                raise LimitExceeded
+            changed = await change_status(connection, row, "PROCESSING", risk_mode="FALLBACK", risk_decision="APPROVE")
+            if not await reserve_limit(connection, "RISK_FALLBACK", row, FALLBACK_DAILY):
+                raise LimitExceeded
+            return changed
+
+        try:
+            await self._save(saga, "RESERVE", approve)
+            decision = "APPROVE"
+        except LimitExceeded:
+            await self._save(saga, "RESERVE", lambda c: assessed(c, row, risk_mode="FALLBACK", risk_decision="REVIEW"))
+            decision = "REVIEW"
+        FALLBACKS.labels(decision).inc()
 
     async def _reserve(self, saga: Saga) -> None:
+        row = saga.transaction
+        review = row.status == "RISK_CHECK"
         # A system account has no balance to protect, so its money is not reserved
         result = (
-            "ACTIVE" if debits_system(saga.transaction) else await self._clients.hold(saga.transaction, HOLD_SECONDS)
+            "ACTIVE"
+            if debits_system(row)
+            else await self._clients.hold(row, REVIEW_HOLD_SECONDS if review else HOLD_SECONDS)
         )
         failpoint("saga.before_save_reserve")
+        if review and result == "ACTIVE":
+            until = datetime.now(UTC) + REVIEW_WITHIN
+            await self._save(
+                saga,
+                "AWAIT_REVIEW",
+                lambda c: change_status(c, row, "UNDER_REVIEW", expires_at=until),
+                status="WAITING",
+            )
+            return
         match result:
             case "ACTIVE":
                 await self._save(saga, "POST", _nothing, post_attempted=True)

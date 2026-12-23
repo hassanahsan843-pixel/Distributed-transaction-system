@@ -81,7 +81,9 @@ Critical path: 0 → 1 → 2 → 3 → 4 → 6 → 7 → 8 → 9. Phase 5 can ru
 | Left open in Phase 2 | NFR-PERF-01 is kept but not demonstrated: about 15 transfers per second here instead of 500. Transfers skip the risk check until Phase 4. The nightly workflow has not run on GitHub |
 | Phase 3 | Built on 2026-12-23. Gate G3 is met on the local stack: duplicated and shuffled events give identical projections, every kind of changed audit record is found, one correlation ID returns the whole history, and no event was lost or counted twice while Kafka and mail were away and consumers were killed. A rebuild from the event log afterwards found no difference |
 | Left open in Phase 3 | The daily export of audit chain heads to object storage follows in Phase 4. Until then, somebody who controls the database and rewrites a whole chain with its head is not detected |
-| Phases 4 to 9 | Not started |
+| Phase 4 | Built on 2026-12-23, **gate G4 is open**. Passed on test servers: risk rules, reviews and fallback, the crash matrix, CC-07 to CC-10, all injected kinds of discrepancy, statements and exports. The newest backup of the running stack was restored into a throwaway server without a violation. Not done yet: a valid end-to-end run, the outage tests, and the timed restore drill. The first end-to-end run failed on an overloaded computer and also found a consumer that stopped for good after Kafka hung, which is corrected but not yet proved on the full stack |
+| Left open in Phase 4 | The risk report (FR-12.2) follows with the analytics in Phase 6. Backups are on the same computer as the data. The storage key of the Reporting Service can overwrite the copies of the audit chain heads, which needs Object Lock in a real deployment |
+| Phases 5 to 9 | Not started |
 
 ---
 

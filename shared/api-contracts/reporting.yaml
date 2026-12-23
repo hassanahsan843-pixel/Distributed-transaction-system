@@ -7,6 +7,157 @@ info:
 servers:
 - url: /
 paths:
+  /api/v1/accounts/{account_id}/statements:
+    post:
+      operationId: requestStatement
+      summary: Order an account statement
+      description: Days are in UTC and both are included. At most a year.
+      x-permission: reports:statement
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - period_from
+              - period_to
+              - format
+              properties:
+                period_from:
+                  type: string
+                  format: date
+                period_to:
+                  type: string
+                  format: date
+                format:
+                  type: string
+                  enum:
+                  - PDF
+                  - CSV
+      responses:
+        '202':
+          description: Ordered
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/reports:
+    post:
+      operationId: requestReport
+      summary: Order a report about transactions
+      x-permission: reports:create
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - period_from
+              - period_to
+              - kind
+              properties:
+                period_from:
+                  type: string
+                  format: date
+                period_to:
+                  type: string
+                  format: date
+                kind:
+                  type: string
+                  enum:
+                  - DAILY_SUMMARY
+                  - FAILURES
+      responses:
+        '202':
+          description: Ordered
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/reports/{report_id}:
+    get:
+      operationId: getReport
+      summary: State of a statement or report, and its download link
+      description: Only for the person who ordered it. The link is valid for 5 minutes, and each request makes a
+        new one. The file is deleted after 7 days.
+      x-permission: reports:read
+      security:
+      - userToken: []
+      parameters:
+      - name: report_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Report'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
   /api/v1/accounts/{account_id}/balance-history:
     get:
       operationId: getBalanceHistory
@@ -476,6 +627,66 @@ components:
           - $ref: ./common.yaml#/components/schemas/UserId
           - type: 'null'
         replayed_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    Report:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - kind
+      - status
+      - parameters
+      - data_as_of
+      - error
+      - created_at
+      - finished_at
+      - download_url
+      - download_expires_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        kind:
+          type: string
+          enum:
+          - STATEMENT
+          - DAILY_SUMMARY
+          - FAILURES
+        status:
+          type: string
+          enum:
+          - QUEUED
+          - RUNNING
+          - READY
+          - FAILED
+        parameters:
+          type: object
+        data_as_of:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        error:
+          type:
+          - string
+          - 'null'
+        created_at:
+          type: string
+          format: date-time
+        finished_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        download_url:
+          type:
+          - string
+          - 'null'
+          format: uri
+        download_expires_at:
           type:
           - string
           - 'null'

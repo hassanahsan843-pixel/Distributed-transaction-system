@@ -42,6 +42,7 @@ class Resources:
         self.tokens = ServiceTokens(settings, self.http)
         self.limiter = RateLimiter(self.redis)
         self.extra: dict[str, Any] = {}
+        self.closing: list[Callable[[], Awaitable[None]]] = []
 
     def client(self, audience: str, url: str) -> ServiceClient:
         return ServiceClient(audience, url, self.tokens, self.http)
@@ -51,6 +52,8 @@ class Resources:
             await connection.execute(text("SELECT 1"))
 
     async def close(self) -> None:
+        for close in self.closing:
+            await close()
         await self.http.aclose()
         await self.redis.aclose()
         await self.db.close()

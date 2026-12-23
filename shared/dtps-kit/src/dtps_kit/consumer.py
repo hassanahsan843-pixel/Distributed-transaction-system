@@ -117,7 +117,11 @@ class EventConsumer:
         self._consumer = Consumer({
             "bootstrap.servers": servers,
             "group.id": self._name,
-            "enable.auto.commit": False,
+            # Only positions of events that are dealt with are stored, and a thread of the library commits them.
+            # A commit that waits for the answer can wait for ever while Kafka hangs, and then nothing is read any more
+            "enable.auto.commit": True,
+            "auto.commit.interval.ms": 1000,
+            "enable.auto.offset.store": False,
             "auto.offset.reset": "earliest",
             "partition.assignment.strategy": "cooperative-sticky",
             # After a crash, the partitions move to another process within ten seconds
@@ -150,7 +154,7 @@ class EventConsumer:
                 if self._postponed(message):
                     continue
                 if await self._handle(message, stop):
-                    await self._commit(message)
+                    self._done(message)
         finally:
             await asyncio.to_thread(self._consumer.close)
 
@@ -190,11 +194,11 @@ class EventConsumer:
         except KafkaException:
             log.warning("consumer lag is unknown", extra={"consumer": self._name})
 
-    async def _commit(self, message: Message) -> None:
+    def _done(self, message: Message) -> None:
         try:
-            await asyncio.to_thread(lambda: self._consumer.commit(message=message, asynchronous=False))
+            self._consumer.store_offsets(message=message)
         except KafkaException:
-            # Safe: the event is delivered again and the inbox recognises it
+            # Another process has the partition now. The event is delivered again and the inbox recognises it
             log.warning("offset was not committed", extra={"consumer": self._name})
 
     async def _process(self, message: Message) -> None:

@@ -1,0 +1,95 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/reconciliation.discrepancy_detected/v1.json",
+  "title": "reconciliation.discrepancy_detected",
+  "description": "Records that must agree do not. Sent once for each open case.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "reconciliation.discrepancy_detected"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "reconciliation-service"
+    },
+    "aggregate_type": {
+      "const": "discrepancy"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "discrepancy_id",
+        "run_id",
+        "type",
+        "severity",
+        "entity_id"
+      ],
+      "properties": {
+        "discrepancy_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "run_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "type": {
+          "enum": [
+            "BALANCE_MISMATCH",
+            "HOLD_MISMATCH",
+            "UNBALANCED_JOURNAL",
+            "TRIAL_BALANCE",
+            "MISSING_JOURNAL",
+            "UNEXPECTED_JOURNAL",
+            "AMOUNT_MISMATCH",
+            "DUPLICATE_POSTING",
+            "STUCK_TRANSACTION",
+            "ORPHAN_HOLD",
+            "VERSION_GAP"
+          ]
+        },
+        "severity": {
+          "enum": [
+            "CRITICAL",
+            "HIGH",
+            "MEDIUM"
+          ]
+        },
+        "entity_id": {
+          "type": [
+            "string",
+            "null"
+          ],
+          "format": "uuid"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "reconciliation.discrepancy_detected",
+      "version": 1,
+      "aggregate_type": "discrepancy",
+      "aggregate_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "reconciliation-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "discrepancy_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+        "run_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+        "type": "MISSING_JOURNAL",
+        "severity": "CRITICAL",
+        "entity_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11"
+      }
+    }
+  ]
+}

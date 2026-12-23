@@ -16,20 +16,25 @@ from fastapi.routing import APIRoute
 from identity_service.main import service as identity_service
 from ledger_service.main import service as ledger_service
 from notification_service.main import service as notification_service
+from reconciliation_service.main import service as reconciliation_service
 from reporting_service.main import service as reporting_service
+from risk_service.main import service as risk_service
 from support import ORIGIN, PEM, as_service, running, signed_in
 from transaction_service.main import service as transaction_service
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "shared/api-contracts"
 OPEN = {"public", "refresh-cookie", "client-credentials"}
 PREFIXES = {"user": "usr", "account": "acc", "transaction": "txn", "journal": "jrn", "approval": "apr"}
+UNUSED = "postgresql+psycopg://nobody@postgres/none"
 SERVICES: dict[str, tuple[Service, dict[str, Any]]] = {
     "identity": (identity_service, {"signing_key": PEM, "allowed_origins": [ORIGIN]}),
     "account": (account_service, {}),
     "ledger": (ledger_service, {}),
     "transaction": (transaction_service, {}),
     "notification": (notification_service, {}),
-    "reporting": (reporting_service, {}),
+    "reporting": (reporting_service, {"s3_access_key": "x", "s3_secret_key": "x"}),
+    "risk": (risk_service, {}),
+    "reconciliation": (reconciliation_service, {"ledger_database_url": UNUSED, "transaction_database_url": UNUSED}),
 }
 
 

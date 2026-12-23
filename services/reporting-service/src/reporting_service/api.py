@@ -4,7 +4,7 @@ import csv
 import io
 import json
 from collections.abc import Iterable
-from datetime import datetime
+from datetime import date, datetime
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 
 from reporting_service.application import AuditFilter, Reports
 from reporting_service.dead_letters import DeadLetters
+from reporting_service.documents import Documents
 
 router = APIRouter(prefix="/api/v1")
 EXPORT_LIMIT = 10_000
@@ -87,6 +88,37 @@ class DeadLetter(BaseModel):
         return cls(**values, replayable=row.status == "NEW" and isinstance(row.payload, dict))
 
 
+class Report(BaseModel):
+    id: UUID
+    kind: Literal["STATEMENT", "DAILY_SUMMARY", "FAILURES"]
+    status: Literal["QUEUED", "RUNNING", "READY", "FAILED"]
+    parameters: dict[str, str]
+    data_as_of: datetime | None
+    error: str | None
+    created_at: datetime
+    finished_at: datetime | None
+    download_url: str | None
+    download_expires_at: datetime | None
+
+    @classmethod
+    def of(cls, row: Any, url: str | None = None, expires: datetime | None = None) -> Self:
+        names = [n for n in cls.model_fields if not n.startswith("download")]
+        return cls(**{n: getattr(row, n) for n in names}, download_url=url, download_expires_at=expires)
+
+
+class Period(Body):
+    period_from: date
+    period_to: date
+
+
+class StatementRequest(Period):
+    format: Literal["PDF", "CSV"]
+
+
+class ReportRequest(Period):
+    kind: Literal["DAILY_SUMMARY", "FAILURES"]
+
+
 class Reason(Body):
     reason: Annotated[str, Field(min_length=3, max_length=500)]
 
@@ -99,6 +131,12 @@ def letters(resources: Annotated[Resources, Depends(resources_of)]) -> DeadLette
     return resources.extra["dead_letters"]  # type: ignore[no-any-return]
 
 
+def documents(resources: Annotated[Resources, Depends(resources_of)]) -> Documents:
+    return resources.extra["documents"]  # type: ignore[no-any-return]
+
+
+Files = Annotated[Documents, Depends(documents)]
+Shared = Annotated[Resources, Depends(resources_of)]
 Cases = Annotated[Reports, Depends(reports)]
 Letters = Annotated[DeadLetters, Depends(letters)]
 Auditor = Depends(requires("audit:read"))
@@ -124,6 +162,43 @@ async def balance_history(
 
     found = page(rows, limit, point)
     return BalanceHistory(items=found.items, next_cursor=found.next_cursor, data_as_of=newest)
+
+
+@router.post("/accounts/{account_id}/statements", status_code=202)
+async def request_statement(
+    account_id: AccountId,
+    body: StatementRequest,
+    actor: Annotated[Principal, Depends(requires("reports:statement"))],
+    cases: Files,
+    resources: Shared,
+    request: Request,
+) -> Report:
+    await resources.limiter.check("statement", str(actor.uid), 10, 3600)
+    return Report.of(
+        await cases.request_statement(
+            actor, account_id, body.period_from, body.period_to, body.format, client_ip(request)
+        )
+    )
+
+
+@router.post("/reports", status_code=202)
+async def request_report(
+    body: ReportRequest,
+    actor: Annotated[Principal, Depends(requires("reports:create"))],
+    cases: Files,
+    resources: Shared,
+    request: Request,
+) -> Report:
+    await resources.limiter.check("report", str(actor.uid), 20, 3600)
+    return Report.of(await cases.request(actor, body.kind, body.period_from, body.period_to, client_ip(request)))
+
+
+@router.get("/reports/{report_id}")
+async def report(
+    report_id: UUID, actor: Annotated[Principal, Depends(requires("reports:read"))], cases: Files, response: Response
+) -> Report:
+    response.headers["Cache-Control"] = "no-store"
+    return Report.of(*await cases.show(actor, report_id))
 
 
 def as_csv(records: Iterable[AuditRecord]) -> str:

@@ -23,6 +23,7 @@ CRASHES = [
     "saga.after_start",
     "saga.before_save_validate",
     "saga.after_validate",
+    "saga.before_save_risk",
     "saga.after_risk",
     "saga.before_save_reserve",
     "saga.after_reserve",

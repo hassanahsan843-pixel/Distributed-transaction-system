@@ -124,12 +124,16 @@ class PostAnswer(BaseModel):
     replayed: bool
 
 
+class StatementEntry(Entry):
+    type: JournalType
+
+
 class Statement(BaseModel):
     account_id: AccountId
     currency: str
     opening_balance: str
     closing_balance: str
-    entries: list[Entry]
+    entries: list[StatementEntry]
     next_cursor: str | None
 
 
@@ -252,7 +256,7 @@ async def statement(
     limit: Limit = 25,
 ) -> Statement:
     account, opening, closing, rows = await cases.statement(account_id, posted_from, posted_to, after, limit)
-    found = page(rows, limit, Entry.of)
+    found = page(rows, limit, StatementEntry.of)
     return Statement(
         account_id=account.id,
         currency=account.currency,

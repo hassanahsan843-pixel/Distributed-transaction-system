@@ -20,12 +20,13 @@ from reporting_service.projections import TABLES
 from support import Running, plain_url, running, signed_in
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "shared/event-schemas"
+STORAGE: dict[str, Any] = {"s3_access_key": "none", "s3_secret_key": "none"}
 AUDITOR, OPERATOR = signed_in("AUDITOR"), signed_in("OPERATOR")
 
 
 @pytest.fixture
 async def app() -> AsyncIterator[Running]:
-    async with running(service) as started:
+    async with running(service, **STORAGE) as started:
         yield started
 
 
@@ -66,7 +67,7 @@ async def test_duplicates_in_any_order_give_the_same_projections() -> None:
     """Gate G3, FS-06"""
     async with opened() as bank:
         events = await history(bank)
-        async with running(service) as once, running(service) as mixed:
+        async with running(service, **STORAGE) as once, running(service, **STORAGE) as mixed:
             await once.receive(*events)
             expected = await tables(once)
             assert len(expected["fact_transactions"]) == 7

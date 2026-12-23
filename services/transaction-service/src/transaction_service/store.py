@@ -146,6 +146,24 @@ async def change_status(
     return changed
 
 
+async def assessed(connection: AsyncConnection, row: Any, risk_mode: str, risk_decision: str, **score: Any) -> Row[Any]:
+    """Stores an assessment that asks for a review. The status changes later, when the money is held."""
+    changed = await fetch_one(
+        connection,
+        """UPDATE transactions SET risk_mode = :mode, risk_decision = :decision, risk_score = :score,
+                  version = version + 1, updated_at = now()
+            WHERE id = :id AND status = 'RISK_CHECK' AND version = :version RETURNING *""",
+        mode=risk_mode,
+        decision=risk_decision,
+        score=score.get("risk_score"),
+        id=row.id,
+        version=row.version,
+    )
+    if changed is None:
+        raise LostRace("the transaction changed during its assessment")
+    return changed
+
+
 async def reserve_limit(
     connection: AsyncConnection, kind: LimitKind, row: Any, limit: Decimal, day: date | None = None
 ) -> bool:

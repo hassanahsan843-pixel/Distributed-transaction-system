@@ -15,3 +15,8 @@ scrape_configs:
           - notification-background:8000
           - reporting:8000
           - reporting-background:8000
+          - risk:8000
+          - risk-background:8000
+          - reconciliation:8000
+          - reconciliation-background:8000
+          - backup:8000

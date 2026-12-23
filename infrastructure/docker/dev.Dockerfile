@@ -21,6 +21,8 @@ COPY services/ledger-service/pyproject.toml services/ledger-service/
 COPY services/transaction-service/pyproject.toml services/transaction-service/
 COPY services/notification-service/pyproject.toml services/notification-service/
 COPY services/reporting-service/pyproject.toml services/reporting-service/
+COPY services/risk-service/pyproject.toml services/risk-service/
+COPY services/reconciliation-service/pyproject.toml services/reconciliation-service/
 
 FROM base AS dev
 RUN uv sync --locked --no-cache --all-packages --no-install-workspace

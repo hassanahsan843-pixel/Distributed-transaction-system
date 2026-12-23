@@ -14,8 +14,15 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 SERVICE_USER = 10001
-DATABASES = ("identity", "account", "ledger", "transaction", "notification", "reporting")
+POSTGRES_USER = 70
+DATABASES = ("identity", "account", "ledger", "transaction", "notification", "reporting", "risk", "reconciliation")
 CLIENTS = ("account", "ledger", "transaction", "risk", "reconciliation", "notification", "reporting")
+
+BUCKETS = {"reporting": ("dtps-reports", "dtps-audit"), "backup": ("dtps-backups",)}
+
+
+def _credentials(name: str, keys: dict[str, str]) -> list[dict[str, str]]:
+    return [{"accessKey": name, "secretKey": keys[name]}]
 
 
 def _keep(path: Path, create: str, mode: int = 0o400, owner: int = SERVICE_USER) -> str:
@@ -51,10 +58,32 @@ def create(root: Path) -> None:
         # Only the migration job gets the owner role
         _keep(root / f"{name}-setup/dtps_database_url", urls["app"])
         _keep(root / f"{name}-setup/dtps_migration_url", urls["owner"])
+    passwords["backup"] = {"replication": _keep(root / "vault/backup", secrets.token_hex(24))}
+    for source in ("ledger", "transaction"):
+        for folder in ("reconciliation", "reconciliation-setup"):
+            url = f"reconciliation_app:{passwords['reconciliation']['app']}@postgres:5432/{source}_db"
+            _keep(root / f"{folder}/dtps_{source}_database_url", f"postgresql+psycopg://{url}")
     list_of_passwords = root / "bootstrap/passwords.json"
     if list_of_passwords.exists() and json.loads(list_of_passwords.read_text("utf-8")) != passwords:
         list_of_passwords.unlink()  # a service was added
     _keep(list_of_passwords, json.dumps(passwords))
+
+    # The storage image reads this file as its own user, like PostgreSQL above
+    keys = {n: _keep(root / f"vault/s3_{n}", secrets.token_urlsafe(32)) for n in ("admin", *BUCKETS)}
+    identities = [{"name": "admin", "credentials": _credentials("admin", keys), "actions": ["Admin"]}] + [
+        {
+            "name": name,
+            "credentials": _credentials(name, keys),
+            "actions": [f"{action}:{bucket}" for bucket in buckets for action in ("Read", "Write", "List")],
+        }
+        for name, buckets in BUCKETS.items()
+    ]
+    _keep(root / "storage/s3.json", json.dumps({"identities": identities}), 0o444, 0)
+    _keep(root / "storage-setup/dtps_s3_secret_key", keys["admin"])
+    for folder in ("reporting", "reporting-setup"):
+        _keep(root / f"{folder}/dtps_s3_secret_key", keys["reporting"])
+    _keep(root / "backup/dtps_s3_secret_key", keys["backup"], owner=POSTGRES_USER)
+    _keep(root / "backup/password", passwords["backup"]["replication"], owner=POSTGRES_USER)
 
     hashes = {}
     for name in CLIENTS:
@@ -68,3 +97,5 @@ def create(root: Path) -> None:
 
 if __name__ == "__main__":
     create(Path(sys.argv[1]))
+    for folder in sys.argv[2:]:  # volumes that PostgreSQL must be able to write to
+        os.chown(folder, POSTGRES_USER, POSTGRES_USER)

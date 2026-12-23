@@ -1,0 +1,415 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Risk Service
+  version: 1.0.0
+  description: Assesses transfers and lets analysts decide uncertain ones. It never touches the ledger.
+servers:
+- url: /
+paths:
+  /internal/v1/assessments:
+    post:
+      operationId: assessTransfer
+      summary: Assess a transfer
+      description: A repeat for the same transaction returns the stored assessment.
+      x-permission: risk:assess
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - transaction_id
+              - source_account_id
+              - destination_account_id
+              - amount
+              - currency
+              - created_at
+              properties:
+                transaction_id:
+                  $ref: ./common.yaml#/components/schemas/TransactionId
+                source_account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                destination_account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                created_at:
+                  type: string
+                  format: date-time
+      responses:
+        '200':
+          description: Definite answer
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Assessment'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/risk/reviews:
+    get:
+      operationId: listReviews
+      summary: Transfers that need or had a decision, newest first
+      x-permission: risk:review
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - OPEN
+          - ESCALATED
+          - APPROVED
+          - REJECTED
+          - CLOSED
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Review'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/risk/reviews/{review_id}:
+    get:
+      operationId: getReview
+      summary: One case with its assessment and earlier transactions
+      x-permission: risk:review
+      security:
+      - userToken: []
+      parameters:
+      - name: review_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ReviewDetail'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/risk/reviews/{review_id}/decision:
+    post:
+      operationId: decideReview
+      summary: Approve, reject or escalate
+      description: An escalated case must be decided by a different analyst.
+      x-permission: risk:review
+      security:
+      - userToken: []
+      parameters:
+      - name: review_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - decision
+              - comment
+              properties:
+                decision:
+                  type: string
+                  enum:
+                  - APPROVE
+                  - REJECT
+                  - ESCALATE
+                comment:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          description: Success
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Review'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+    serviceToken:
+      $ref: ./common.yaml#/components/securitySchemes/serviceToken
+  schemas:
+    Assessment:
+      type: object
+      additionalProperties: false
+      required:
+      - result
+      - mode
+      - score
+      - reasons
+      - feature_version
+      - rules_version
+      - model_version
+      properties:
+        result:
+          type: string
+          enum:
+          - APPROVE
+          - REVIEW
+          - REJECT
+        mode:
+          type: string
+          enum:
+          - NORMAL
+          - RULES_ONLY
+        score:
+          type:
+          - number
+          - 'null'
+        reasons:
+          type: array
+          items:
+            type: string
+        feature_version:
+          type: string
+        rules_version:
+          type: string
+        model_version:
+          type:
+          - string
+          - 'null'
+    Review:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - transaction_id
+      - status
+      - transaction
+      - escalated_by
+      - decided_by
+      - comment
+      - expires_at
+      - created_at
+      - decided_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        transaction_id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        status:
+          type: string
+          enum:
+          - OPEN
+          - ESCALATED
+          - APPROVED
+          - REJECTED
+          - CLOSED
+        transaction:
+          type: object
+        escalated_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        decided_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        comment:
+          type:
+          - string
+          - 'null'
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+    ReviewDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - transaction_id
+      - status
+      - transaction
+      - escalated_by
+      - decided_by
+      - comment
+      - expires_at
+      - created_at
+      - decided_at
+      - assessment
+      - features
+      - recent_transactions
+      properties:
+        id:
+          type: string
+          format: uuid
+        transaction_id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        status:
+          type: string
+          enum:
+          - OPEN
+          - ESCALATED
+          - APPROVED
+          - REJECTED
+          - CLOSED
+        transaction:
+          type: object
+        escalated_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        decided_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        comment:
+          type:
+          - string
+          - 'null'
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+        decided_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        assessment:
+          anyOf:
+          - $ref: '#/components/schemas/Assessment'
+          - type: 'null'
+        features:
+          type:
+          - object
+          - 'null'
+        recent_transactions:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - transaction_id
+            - type
+            - source_account_id
+            - destination_account_id
+            - amount
+            - status
+            - created_at
+            properties:
+              transaction_id:
+                $ref: ./common.yaml#/components/schemas/TransactionId
+              type:
+                type: string
+              source_account_id:
+                $ref: ./common.yaml#/components/schemas/AccountId
+              destination_account_id:
+                $ref: ./common.yaml#/components/schemas/AccountId
+              amount:
+                $ref: ./common.yaml#/components/schemas/Money
+              status:
+                type: string
+              created_at:
+                type: string
+                format: date-time

@@ -35,6 +35,8 @@ Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources
 | `scripts/e2e.sh recovery test_account_opening.py` | Opens accounts while processes are killed |
 | `scripts/e2e.sh recovery test_transfers.py` | 100 transfers while APIs, workers and PostgreSQL are killed, then all invariants |
 | `scripts/e2e.sh recovery test_events.py` | Transfers without Kafka and mail, then consumers that die again and again |
+| `scripts/e2e.sh recovery test_risk.py` | Transfers without the Risk Service: fallback rules, then a later assessment |
+| `scripts/e2e.sh recovery test_restore.py` | Loses the database server under load and restores it from the backup. Prints RPO and RTO |
 | `scripts/soak.sh` | Concurrency tests 20 times and 10,000 random operation sequences. About half an hour |
 | `scripts/benchmark.sh 10,20,40 12` | Transfers per second on the running stack |
 | `scripts/benchmark.sh ledger` | The ledger alone, on a PostgreSQL of its own |
@@ -54,6 +56,9 @@ docker compose exec reporting python -c "import json, urllib.request as r; [prin
 | Events that a consumer could not process | `GET /api/v1/ops/dlq` as OPERATOR |
 | Send one again after the cause is fixed | `POST /api/v1/ops/dlq/{id}/replay` with a reason. Only the consumer that failed gets it |
 | Check the audit log | `docker compose run --rm --no-deps reporting verify-audit`. Exit code 1 means that it was changed |
+| Compare all records of money | `POST /api/v1/admin/reconciliation/run` as FINANCE, then `GET` the run. It also runs every 5 minutes |
+| Test the newest backup | `scripts/restore.sh check`. The system keeps running |
+| Restore the databases | `scripts/restore.sh full`: see [RB-06](RB-06-RESTORE.md) |
 | Build the read models again | `docker compose run --rm --no-deps reporting rebuild`. Safe while everything runs |
 
 ## Stop

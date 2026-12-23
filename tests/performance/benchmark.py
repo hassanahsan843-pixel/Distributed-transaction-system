@@ -8,17 +8,23 @@ from pathlib import Path
 
 import httpx
 import psycopg
-from e2e.client import GATEWAY, SECRETS, administrator, customer, employee, funded_account, reset_limits
+from e2e.client import (
+    GATEWAY,
+    administrator,
+    customer,
+    database,
+    employee,
+    frequency_rules,
+    funded_account,
+    reset_limits,
+)
 from invariants import check_ledger, check_transactions
 
 WORK = Path("/work")
 
 
-def database(service: str) -> str:
-    return (SECRETS / f"{service}/dtps_database_url").read_text("utf-8").replace("+psycopg", "")
-
-
 async def prepare() -> None:
+    frequency_rules(False)  # 12 customers send everything. The script switches the rules on again
     await reset_limits()
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=20) as http:
         admin = await administrator(http)
@@ -70,4 +76,10 @@ def report() -> None:
 
 
 if __name__ == "__main__":
-    asyncio.run(prepare()) if sys.argv[1] == "prepare" else report()
+    match sys.argv[1]:
+        case "prepare":
+            asyncio.run(prepare())
+        case "rules":
+            frequency_rules(True)
+        case _:
+            report()

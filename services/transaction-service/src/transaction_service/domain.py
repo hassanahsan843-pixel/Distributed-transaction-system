@@ -62,6 +62,10 @@ REVIEW_WITHIN: Final = timedelta(hours=24)
 # How long a step before the posting may wait for another service
 GIVE_UP_AFTER: Final = timedelta(minutes=10)
 HOLD_SECONDS: Final = 15 * 60
+REVIEW_HOLD_SECONDS: Final = 26 * 3600  # longer than a review may take
+# Without an answer of the Risk Service, only small transfers to known recipients pass (FR-08.6)
+FALLBACK_AMOUNT: Final = Decimal(100)
+FALLBACK_DAILY: Final = Decimal(300)
 
 
 ENDED: frozenset[Status] = frozenset({"COMPLETED", "REVERSED", "REJECTED", "FAILED", "CANCELLED", "EXPIRED"})

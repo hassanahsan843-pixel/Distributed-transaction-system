@@ -4,7 +4,10 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
-here=$(pwd -W 2>/dev/null || pwd)
+# Copied, because a Windows folder mounted in Docker can fail when memory is short
+copy_source() {
+  git ls-files -z --cached --others --exclude-standard | xargs -0 ls -d 2>/dev/null | tar -cf - -T - | docker cp -q - "$1:/workspace"
+}
 
 case ${1:-e2e} in
   e2e)
@@ -12,8 +15,9 @@ case ${1:-e2e} in
     # The gateway is not part of the internal network, so the tests join both
     name=dtps-e2e-$$
     trap 'docker rm -f "$name" >/dev/null 2>&1 || true' EXIT
-    docker create --name "$name" --network dtps_internal -m 512m -v "$here:/workspace" -v dtps_secrets:/secrets:ro \
+    docker create --name "$name" --network dtps_internal -m 512m -v dtps_secrets:/secrets:ro \
       "${tempo[@]}" dtps-dev:local pytest -p no:cacheprovider -q --tb=short -m e2e tests/e2e >/dev/null
+    copy_source "$name"
     docker network connect dtps_edge "$name"
     docker start -a "$name"
     ;;
@@ -21,8 +25,9 @@ case ${1:-e2e} in
     # Kills parts of the system while tests use it. Needs a stack that nobody else uses
     name=dtps-recovery-$$
     trap 'docker rm -f "$name" >/dev/null 2>&1 || true; docker compose --profile core up -d --no-build >/dev/null 2>&1' EXIT
-    docker create --name "$name" --network dtps_internal -m 512m -v "$here:/workspace" -v dtps_secrets:/secrets:ro \
+    docker create --name "$name" --network dtps_internal -m 512m -v dtps_secrets:/secrets:ro \
       dtps-dev:local pytest -p no:cacheprovider -q --tb=short -m recovery "tests/recovery/${2:-}" >/dev/null
+    copy_source "$name"
     docker network connect dtps_edge "$name"
     docker start "$name" >/dev/null
     # The test says when its work is under way, and works until every round of kills is reported to it.
@@ -31,16 +36,31 @@ case ${1:-e2e} in
     report() { docker exec "$name" sh -c 'echo x >> /tmp/killed' || early=1; }
     early=0
     until docker exec "$name" test -f /tmp/kill-now 2>/dev/null || ! alive; do sleep 0.5; done
-    if [ "${2:-}" = test_events.py ]; then
+    if [ "${2:-}" = test_risk.py ]; then
+      victims_all=()
+      docker kill -s KILL dtps-risk-1 >/dev/null; echo "stopped risk"; report
+      sleep 25
+      docker start dtps-risk-1 >/dev/null; echo "started risk"; report
+    elif [ "${2:-}" = test_restore.py ]; then
+      victims_all=()
+      docker kill -s KILL dtps-postgres-1 >/dev/null; echo "the database server and its data are lost"
+      begun=$(date +%s)
+      scripts/restore.sh full
+      seconds=$(($(date +%s) - begun)); echo "RTO $seconds s (limit 1800 s)"; [ $seconds -le 1800 ]
+      report
+    elif [ "${2:-}" = test_events.py ]; then
       # No events and no mail for a while, then consumers that die again and again
       docker kill -s KILL dtps-kafka-1 dtps-mail-1 >/dev/null; echo "stopped kafka and mail"; sleep 15
       docker start dtps-kafka-1 dtps-mail-1 >/dev/null; echo "started kafka and mail"
+      sleep 10
+      # A server that hangs keeps its connections, which is different from one that is gone
+      docker pause dtps-kafka-1 >/dev/null; echo "kafka hangs"; sleep 40; docker unpause dtps-kafka-1 >/dev/null; echo "kafka goes on"
       report
       victims_all=("reporting-background" "notification-background" "reporting-background notification-background" "transaction-background reporting-background")
       sleep 6
     else
       victims_all=("transaction" "account-background" "ledger" "ledger-background transaction" "transaction-background"
-        "transaction transaction-background account" "postgres" "ledger transaction-background")
+        "transaction transaction-background account" "postgres" "ledger transaction-background risk risk-background")
     fi
     for victims in "${victims_all[@]}"; do
       # shellcheck disable=SC2086
@@ -52,6 +72,7 @@ case ${1:-e2e} in
       [ $early = 0 ] || break
     done
     code=$(docker wait "$name"); docker logs "$name"
+    docker cp "$name:/tmp/result" - 2>/dev/null | tar -xO 2>/dev/null || true
     [ $early = 0 ] || { echo "INVALID: the test ended before every process was killed"; exit 1; }
     exit "$code"
     ;;

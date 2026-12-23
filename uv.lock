@@ -16,7 +16,9 @@ members = [
     "identity-service",
     "ledger-service",
     "notification-service",
+    "reconciliation-service",
     "reporting-service",
+    "risk-service",
     "transaction-service",
 ]
 
@@ -918,9 +920,15 @@ dependencies = [
     { name = "uvicorn" },
 ]
 
+[package.optional-dependencies]
+storage = [
+    { name = "boto3" },
+]
+
 [package.metadata]
 requires-dist = [
     { name = "alembic" },
+    { name = "boto3", marker = "extra == 'storage'" },
     { name = "confluent-kafka" },
     { name = "fastapi" },
     { name = "httpx" },
@@ -940,6 +948,7 @@ requires-dist = [
     { name = "sqlalchemy", extras = ["asyncio"] },
     { name = "uvicorn" },
 ]
+provides-extras = ["storage"]
 
 [[package]]
 name = "fastapi"
@@ -3062,6 +3071,17 @@ wheels = [
 ]
 
 [[package]]
+name = "reconciliation-service"
+version = "0.1.0"
+source = { editable = "services/reconciliation-service" }
+dependencies = [
+    { name = "dtps-kit" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "dtps-kit", editable = "shared/dtps-kit" }]
+
+[[package]]
 name = "redis"
 version = "8.2.1"
 source = { registry = "https://pypi.org/simple" }
@@ -3088,11 +3108,11 @@ name = "reporting-service"
 version = "0.1.0"
 source = { editable = "services/reporting-service" }
 dependencies = [
-    { name = "dtps-kit" },
+    { name = "dtps-kit", extra = ["storage"] },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "dtps-kit", editable = "shared/dtps-kit" }]
+requires-dist = [{ name = "dtps-kit", extras = ["storage"], editable = "shared/dtps-kit" }]
 
 [[package]]
 name = "requests"
@@ -3142,6 +3162,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/c0/8f/0722ca900cc807c13
 wheels = [
     { url = "https://files.pythonhosted.org/packages/82/3b/64d4899d73f91ba49a8c18a8ff3f0ea8f1c1d75481760df8c68ef5235bf5/rich-15.0.0-py3-none-any.whl", hash = "sha256:33bd4ef74232fb73fe9279a257718407f169c09b78a87ad3d296f548e27de0bb", size = 310654, upload-time = "2026-04-12T08:24:02.83Z" },
 ]
+
+[[package]]
+name = "risk-service"
+version = "0.1.0"
+source = { editable = "services/risk-service" }
+dependencies = [
+    { name = "dtps-kit" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "dtps-kit", editable = "shared/dtps-kit" }]
 
 [[package]]
 name = "rpds-py"

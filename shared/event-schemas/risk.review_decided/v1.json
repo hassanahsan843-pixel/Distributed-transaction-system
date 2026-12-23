@@ -1,0 +1,72 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/risk.review_decided/v1.json",
+  "title": "risk.review_decided",
+  "description": "An analyst decided about a transfer under review.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "risk.review_decided"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "risk-service"
+    },
+    "aggregate_type": {
+      "const": "review"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "review_id",
+        "transaction_id",
+        "decision",
+        "decided_by"
+      ],
+      "properties": {
+        "review_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "transaction_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/TransactionId"
+        },
+        "decision": {
+          "enum": [
+            "APPROVE",
+            "REJECT"
+          ]
+        },
+        "decided_by": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "risk.review_decided",
+      "version": 1,
+      "aggregate_type": "review",
+      "aggregate_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "risk-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "review_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+        "transaction_id": "txn_11111111111111111111111111111111",
+        "decision": "APPROVE",
+        "decided_by": "usr_22222222222222222222222222222222"
+      }
+    }
+  ]
+}

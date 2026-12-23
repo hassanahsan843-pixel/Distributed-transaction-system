@@ -570,6 +570,37 @@ class Transactions:
         return Detail(row, history, reversal.id if reversal else None, may_cancel and row.status in CANCELLABLE, staff)
 
 
+async def review_decided(connection: AsyncConnection, transaction_id: UUID, approved: bool, details: Any) -> None:
+    """The decision of an analyst. After a cancellation or expiry it has no effect and is recorded (UC-06)."""
+    row = await fetch_one(connection, "SELECT * FROM transactions WHERE id = :id FOR UPDATE", id=transaction_id)
+    if row is None or row.status != "UNDER_REVIEW":
+        await audit.record(
+            connection,
+            PRODUCER,
+            Principal("SERVICE", service=PRODUCER),
+            "transaction.review_ignored",
+            "transaction",
+            transaction_id,
+            outcome="FAILURE",
+            reason=row.status if row else "UNKNOWN",
+            details=details,
+        )
+        return
+    if not approved:
+        await change_status(connection, row, "REJECTED", "REVIEW_REJECTED")
+        await end_workflow(connection, row)
+        return
+    await change_status(connection, row, "PROCESSING")
+    await execute(
+        connection,
+        """UPDATE saga_instances
+              SET step = 'POST', status = 'RUNNING', post_attempted = true, version = version + 1, attempts = 0,
+                  next_attempt_at = now(), locked_until = NULL, locked_by = NULL, updated_at = now()
+            WHERE transaction_id = :id""",
+        id=transaction_id,
+    )
+
+
 async def end_workflow(connection: AsyncConnection, row: Any) -> None:
     """After a cancellation or expiry. `row` is the transaction before the change.
 

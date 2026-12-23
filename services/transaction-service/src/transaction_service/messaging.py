@@ -5,7 +5,9 @@ from dtps_kit.db import execute
 from dtps_kit.ids import decode
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-TOPICS = ["dtps.account.events.v1"]
+from transaction_service.application import review_decided
+
+TOPICS = ["dtps.account.events.v1", "dtps.risk.events.v1"]
 
 
 async def account_known(connection: AsyncConnection, envelope: Envelope) -> None:
@@ -25,6 +27,12 @@ async def account_known(connection: AsyncConnection, envelope: Envelope) -> None
     )
 
 
+async def review_finished(connection: AsyncConnection, envelope: Envelope) -> None:
+    data = envelope["data"]
+    details = {k: data[k] for k in ("review_id", "decision", "decided_by")}
+    await review_decided(connection, decode("txn", data["transaction_id"]), data["decision"] == "APPROVE", details)
+
+
 HANDLERS = dict.fromkeys(
     ("account.created", "account.activated", "account.status_changed", "account.limits_changed"), account_known
-)
+) | {"risk.review_decided": review_finished}

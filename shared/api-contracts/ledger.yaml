@@ -558,7 +558,7 @@ paths:
                     type: array
                     maxItems: 100
                     items:
-                      $ref: '#/components/schemas/Entry'
+                      $ref: '#/components/schemas/StatementEntry'
                   next_cursor:
                     type:
                     - string
@@ -650,6 +650,53 @@ components:
         posted_at:
           type: string
           format: date-time
+    StatementEntry:
+      type: object
+      additionalProperties: false
+      required:
+      - journal_id
+      - transaction_id
+      - line_no
+      - account_id
+      - side
+      - amount
+      - currency
+      - balance_after
+      - posted_at
+      - type
+      properties:
+        journal_id:
+          $ref: ./common.yaml#/components/schemas/JournalId
+        transaction_id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        line_no:
+          type: integer
+          minimum: 1
+        account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        side:
+          type: string
+          enum:
+          - DEBIT
+          - CREDIT
+        amount:
+          $ref: ./common.yaml#/components/schemas/Money
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        balance_after:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/Money
+          - type: 'null'
+        posted_at:
+          type: string
+          format: date-time
+        type:
+          type: string
+          enum:
+          - TRANSFER
+          - DEPOSIT
+          - REVERSAL
+          - ADJUSTMENT
     Journal:
       type: object
       additionalProperties: false

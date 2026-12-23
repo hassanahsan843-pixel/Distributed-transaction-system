@@ -1,0 +1,108 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/risk.assessment_completed/v1.json",
+  "title": "risk.assessment_completed",
+  "description": "A transfer was assessed. RESCORE: afterwards, because the service did not answer in time.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "risk.assessment_completed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "risk-service"
+    },
+    "aggregate_type": {
+      "const": "assessment"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "transaction_id",
+        "kind",
+        "decision",
+        "score",
+        "reasons",
+        "feature_version",
+        "rules_version",
+        "model_version"
+      ],
+      "properties": {
+        "transaction_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/TransactionId"
+        },
+        "kind": {
+          "enum": [
+            "INLINE",
+            "RESCORE"
+          ]
+        },
+        "decision": {
+          "enum": [
+            "APPROVE",
+            "REVIEW",
+            "REJECT"
+          ]
+        },
+        "score": {
+          "type": [
+            "number",
+            "null"
+          ],
+          "minimum": 0,
+          "maximum": 1
+        },
+        "reasons": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "feature_version": {
+          "type": "string"
+        },
+        "rules_version": {
+          "type": "string"
+        },
+        "model_version": {
+          "type": [
+            "string",
+            "null"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "risk.assessment_completed",
+      "version": 1,
+      "aggregate_type": "assessment",
+      "aggregate_id": "txn_11111111111111111111111111111111",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "risk-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "transaction_id": "txn_11111111111111111111111111111111",
+        "kind": "INLINE",
+        "decision": "REVIEW",
+        "score": null,
+        "reasons": [
+          "LARGE_AMOUNT"
+        ],
+        "feature_version": "1",
+        "rules_version": "0a1b2c3d4e5f",
+        "model_version": null
+      }
+    }
+  ]
+}
