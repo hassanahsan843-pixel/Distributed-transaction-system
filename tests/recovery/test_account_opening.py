@@ -1,12 +1,20 @@
 """Accounts become ACTIVE although relays and consumers are killed meanwhile. Run with scripts/e2e.sh."""
 
-import asyncio
-import os
+from functools import partial
 
 import httpx
 import psycopg
 import pytest
-from e2e.client import GATEWAY, SECRETS, administrator, customer, reset_limits
+from e2e.client import (
+    GATEWAY,
+    SECRETS,
+    administrator,
+    customer,
+    kill_rounds,
+    ready_for_kills,
+    reset_limits,
+    until,
+)
 
 pytestmark = pytest.mark.recovery
 
@@ -22,11 +30,15 @@ async def test_every_account_activates_once() -> None:
         admin = await administrator(http)
         people = [await customer(http, admin) for _ in range(4)]
         opened: list[str] = []
-        os.write(2, b"KILL NOW\n")  # not captured by pytest
-        for _ in range(8):  # over about 20 seconds, while scripts/e2e.sh kills processes
+        ready_for_kills()
+
+        async def killed(rounds: int) -> bool | None:
+            return True if kill_rounds() >= rounds else None
+
+        for number in range(8):  # new work before each of the 8 rounds of kills
             for person in people:
                 opened.append((await person.open_account())["id"])
-            await asyncio.sleep(2.5)
+            await until(partial(killed, number + 1), 120)
         for index, account in enumerate(opened):
             await people[index % 4].wait_for_status(account, "ACTIVE", 60)
 

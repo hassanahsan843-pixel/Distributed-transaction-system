@@ -1,0 +1,189 @@
+"""HTTP routes of reporting. Contract: shared/api-contracts/reporting.yaml."""
+
+import csv
+import io
+import json
+from collections.abc import Iterable
+from datetime import datetime
+from typing import Annotated, Any, Literal, Self
+from uuid import UUID
+
+from dtps_kit.auth import Principal, requires
+from dtps_kit.ids import AccountId, TransactionId, UserId, encode
+from dtps_kit.money import Money
+from dtps_kit.service import Resources, resources_of
+from dtps_kit.web import Body, Limit, Page, client_ip, number_cursor, page, uuid_cursor
+from fastapi import APIRouter, Depends, Query, Request, Response
+from pydantic import BaseModel, Field
+
+from reporting_service.application import AuditFilter, Reports
+from reporting_service.dead_letters import DeadLetters
+
+router = APIRouter(prefix="/api/v1")
+EXPORT_LIMIT = 10_000
+Short = Annotated[str | None, Query(max_length=100)]
+Outcome = Literal["SUCCESS", "DENIED", "FAILURE"]
+
+
+class BalancePoint(BaseModel):
+    version: int
+    posted: str
+    held: str
+    available: str
+    occurred_at: datetime
+
+
+class BalanceHistory(Page[BalancePoint]):
+    data_as_of: datetime | None
+
+
+class AuditRecord(BaseModel):
+    id: str
+    event_id: str
+    occurred_at: datetime
+    producer: str
+    actor_id: str | None
+    actor_type: Literal["USER", "SERVICE", "ANONYMOUS"]
+    actor_roles: list[str]
+    action: str
+    target_type: str | None
+    target_id: str | None
+    outcome: Outcome
+    reason: str | None
+    source_ip: str | None
+    correlation_id: UUID
+    details: dict[str, Any]
+
+    @classmethod
+    def of(cls, row: Any) -> Self:
+        values: dict[str, Any] = {name: getattr(row, name) for name in cls.model_fields}
+        values |= {"id": f"{row.chain_id}-{row.seq}", "event_id": encode("evt", row.event_id)}
+        return cls(**values)
+
+
+class AuditTrail(BaseModel):
+    items: list[AuditRecord]
+
+
+class DeadLetter(BaseModel):
+    id: UUID
+    consumer: str
+    event_id: str | None
+    event_type: str | None
+    original_topic: str
+    original_partition: int | None
+    original_offset: int | None
+    error: str
+    attempts: int
+    failed_at: datetime
+    status: Literal["NEW", "REPLAYED"]
+    replayable: bool
+    replayed_by: UserId | None
+    replayed_at: datetime | None
+
+    @classmethod
+    def of(cls, row: Any) -> Self:
+        values: dict[str, Any] = {n: getattr(row, n) for n in cls.model_fields if n != "replayable"}
+        return cls(**values, replayable=row.status == "NEW" and isinstance(row.payload, dict))
+
+
+class Reason(Body):
+    reason: Annotated[str, Field(min_length=3, max_length=500)]
+
+
+def reports(resources: Annotated[Resources, Depends(resources_of)]) -> Reports:
+    return resources.extra["reports"]  # type: ignore[no-any-return]
+
+
+def letters(resources: Annotated[Resources, Depends(resources_of)]) -> DeadLetters:
+    return resources.extra["dead_letters"]  # type: ignore[no-any-return]
+
+
+Cases = Annotated[Reports, Depends(reports)]
+Letters = Annotated[DeadLetters, Depends(letters)]
+Auditor = Depends(requires("audit:read"))
+
+
+@router.get("/accounts/{account_id}/balance-history")
+async def balance_history(
+    account_id: AccountId,
+    actor: Annotated[Principal, Depends(requires("reports:read-balances"))],
+    cases: Cases,
+    before: Annotated[int | None, Depends(number_cursor)],
+    limit: Limit = 50,
+) -> BalanceHistory:
+    currency, rows, newest = await cases.balance_history(actor, account_id, before, limit)
+
+    def point(row: Any) -> BalancePoint:
+        amounts = {"posted": row.posted, "held": row.held, "available": row.posted - row.held}
+        return BalancePoint(
+            version=row.version,
+            occurred_at=row.occurred_at,
+            **{k: str(Money(v, currency)) for k, v in amounts.items()},
+        )
+
+    found = page(rows, limit, point)
+    return BalanceHistory(items=found.items, next_cursor=found.next_cursor, data_as_of=newest)
+
+
+def as_csv(records: Iterable[AuditRecord]) -> str:
+    def safe(value: Any) -> str:
+        text = json.dumps(value) if isinstance(value, (dict, list)) else "" if value is None else str(value)
+        # A spreadsheet would run a cell that starts like this as a formula
+        return f"'{text}" if text.startswith(("=", "+", "-", "@", "\t", "\r")) else text
+
+    file = io.StringIO()
+    writer = csv.writer(file)
+    writer.writerow(AuditRecord.model_fields)
+    writer.writerows([safe(value) for value in record.model_dump(mode="json").values()] for record in records)
+    return file.getvalue()
+
+
+@router.get("/audit", dependencies=[Auditor], response_model=Page[AuditRecord])
+async def search_audit(
+    cases: Cases,
+    before: Annotated[UUID | None, Depends(uuid_cursor)],
+    actor_id: Short = None,
+    target_id: Short = None,
+    action: Short = None,
+    correlation_id: UUID | None = None,
+    outcome: Outcome | None = None,
+    occurred_from: datetime | None = None,
+    occurred_to: datetime | None = None,
+    format: Literal["json", "csv"] = "json",
+    limit: Limit = 50,
+) -> Page[AuditRecord] | Response:
+    wanted = AuditFilter(actor_id, target_id, action, correlation_id, outcome, occurred_from, occurred_to)
+    if format == "csv":
+        rows = await cases.audit(wanted, before, EXPORT_LIMIT)
+        headers = {"Content-Disposition": 'attachment; filename="audit.csv"'}
+        return Response(as_csv(AuditRecord.of(r) for r in rows), media_type="text/csv", headers=headers)
+    return page(await cases.audit(wanted, before, limit + 1), limit, AuditRecord.of)
+
+
+@router.get("/audit/transactions/{transaction_id}", dependencies=[Auditor])
+async def transaction_audit(transaction_id: TransactionId, cases: Cases) -> AuditTrail:
+    rows = await cases.transaction_audit(encode("txn", transaction_id))
+    return AuditTrail(items=[AuditRecord.of(row) for row in rows])
+
+
+@router.get("/ops/dlq", dependencies=[Depends(requires("dlq:read"))])
+async def dead_letters(
+    cases: Letters,
+    before: Annotated[UUID | None, Depends(uuid_cursor)],
+    status: Literal["NEW", "REPLAYED"] | None = None,
+    consumer: Short = None,
+    limit: Limit = 50,
+) -> Page[DeadLetter]:
+    return page(await cases.list(status, consumer, before, limit), limit, DeadLetter.of)
+
+
+@router.post("/ops/dlq/{letter_id}/replay", status_code=202)
+async def replay(
+    letter_id: UUID,
+    body: Reason,
+    actor: Annotated[Principal, Depends(requires("dlq:replay"))],
+    cases: Letters,
+    request: Request,
+) -> DeadLetter:
+    return DeadLetter.of(await cases.replay(actor, letter_id, body.reason, client_ip(request)))

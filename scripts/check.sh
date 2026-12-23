@@ -7,7 +7,7 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 compose=(docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml)
 groups=("$@")
-[ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" tests/money/test_transfers.py tests/money/test_crashes.py "tests/money/test_model.py tests/money/test_approvals.py" "tests/security shared" "tools/spec-check")
+[ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" services/notification-service services/reporting-service tests/money/test_transfers.py tests/money/test_crashes.py "tests/money/test_model.py tests/money/test_approvals.py" "tests/security shared" "tools/spec-check")
 [ "${groups[*]}" = lint ] || "${compose[@]}" up -d --wait postgres kafka redis >/dev/null 2>&1 || exit 1
 
 logs=$(mktemp -d)

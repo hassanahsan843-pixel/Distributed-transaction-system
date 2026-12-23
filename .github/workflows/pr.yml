@@ -25,6 +25,8 @@ jobs:
         with: { persist-credentials: false }
       - run: docker compose build check
       - run: scripts/check.sh
+      - if: github.event_name == 'pull_request'
+        run: git fetch --depth 1 origin "$GITHUB_BASE_REF" && python3 tools/spec-check/compatibility.py FETCH_HEAD
       - run: docker compose run --rm check pytest -p no:cacheprovider tools/toolchain-check/test_platform.py
       - run: docker compose run --rm --no-deps check pip-audit --skip-editable
 
@@ -42,7 +44,9 @@ jobs:
       - run: docker compose --profile core --profile obs up -d --wait
       - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
       - run: scripts/e2e.sh e2e
-      - run: scripts/e2e.sh recovery
+      - run: scripts/e2e.sh recovery test_account_opening.py
+      - run: scripts/e2e.sh recovery test_transfers.py
+      - run: scripts/e2e.sh recovery test_events.py
       - if: failure()
         run: docker compose --profile core logs --tail 200
 

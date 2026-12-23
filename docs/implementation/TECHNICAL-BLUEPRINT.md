@@ -129,7 +129,7 @@ CREATE TABLE inbox_events (
 CREATE INDEX inbox_processed_idx ON inbox_events (processed_at);
 ```
 
-Published outbox rows are deleted after 7 days. Inbox rows are kept for 30 days, which must stay longer than Kafka retention (7 days). `parked_at` marks an event the broker permanently refuses, such as one that is too large; it raises an alert.
+The active relay does the clean-up once an hour. Published outbox rows are deleted after 7 days. Inbox rows are kept for 30 days, which must stay longer than Kafka retention (7 days). `parked_at` marks an event the broker permanently refuses, such as one that is too large; it raises an alert.
 
 The Transaction and Account services also have:
 
@@ -832,6 +832,32 @@ CREATE TABLE balance_history (
     occurred_at timestamptz   NOT NULL,
     PRIMARY KEY (account_id, version)
 );
+CREATE TABLE dim_accounts (
+    account_id uuid PRIMARY KEY,
+    owner_id   uuid    NOT NULL,
+    currency   char(3) NOT NULL
+);
+
+CREATE TABLE dead_letters (
+    id                 uuid PRIMARY KEY,
+    consumer           text        NOT NULL,
+    source_partition   integer     NOT NULL,
+    source_offset      bigint      NOT NULL,
+    event_id           text,
+    event_type         text,
+    message_key        text,
+    payload            jsonb,
+    original_topic     text        NOT NULL,
+    original_partition integer,
+    original_offset    bigint,
+    error              text        NOT NULL,
+    attempts           integer     NOT NULL,
+    failed_at          timestamptz NOT NULL,
+    status             text        NOT NULL DEFAULT 'NEW' CHECK (status IN ('NEW','REPLAYED')),
+    replayed_by        uuid,
+    replayed_at        timestamptz,
+    UNIQUE (consumer, source_partition, source_offset)
+);
 
 CREATE TABLE rollup_minute (
     bucket          timestamptz   NOT NULL,
@@ -875,15 +901,16 @@ CREATE TABLE audit.audit_logs (
     seq            bigint      NOT NULL,
     event_id       uuid        NOT NULL UNIQUE,
     occurred_at    timestamptz NOT NULL,
-    actor_id       uuid,
+    producer       text        NOT NULL,
+    actor_id       text,
     actor_type     text        NOT NULL CHECK (actor_type IN ('USER','SERVICE','ANONYMOUS')),
     actor_roles    text[]      NOT NULL DEFAULT '{}',
     action         text        NOT NULL,
     target_type    text,
-    target_id      uuid,
+    target_id      text,
     outcome        text        NOT NULL CHECK (outcome IN ('SUCCESS','DENIED','FAILURE')),
     reason         text,
-    source_ip      inet,
+    source_ip      text,
     correlation_id uuid        NOT NULL,
     details        jsonb       NOT NULL DEFAULT '{}'::jsonb,
     prev_hash      bytea       NOT NULL,
@@ -901,9 +928,20 @@ CREATE TRIGGER audit_immutable BEFORE UPDATE OR DELETE ON audit.audit_logs
     FOR EACH ROW EXECUTE FUNCTION audit.refuse_change();
 CREATE TRIGGER audit_no_truncate BEFORE TRUNCATE ON audit.audit_logs
     FOR EACH STATEMENT EXECUTE FUNCTION audit.refuse_change();
+GRANT USAGE ON SCHEMA audit TO reporting_app;
+GRANT SELECT, INSERT ON audit.audit_logs TO reporting_app;
+GRANT SELECT, INSERT, UPDATE ON audit.chain_heads TO reporting_app;
+
+-- Used only while the read models are built again (section 6.8)
+CREATE SCHEMA rebuild;
+CREATE TABLE rebuild.fact_transactions (LIKE public.fact_transactions INCLUDING ALL);
+CREATE TABLE rebuild.balance_history (LIKE public.balance_history INCLUDING ALL);
+CREATE TABLE rebuild.dim_accounts (LIKE public.dim_accounts INCLUDING ALL);
+GRANT USAGE ON SCHEMA rebuild TO reporting_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA rebuild TO reporting_app;
 ```
 
-There is one audit chain per Kafka partition. `hash = SHA-256(prev_hash || canonical JSON of the record)`. The consumer locks its `chain_heads` row, so the sequence has no gaps. The latest head of each chain is written to object storage daily, so a rewritten chain can be detected.
+Actors and targets are stored exactly as the event names them (`usr_…`, or the name of a service), because the hash covers them. There is one audit chain per Kafka partition number. `hash = SHA-256(prev_hash || canonical JSON of the record)`. The consumer locks its `chain_heads` row, so the sequence has no gaps. The latest head of each chain is written to object storage daily, so a rewritten chain can be detected.
 
 ### 3.10 Migration rules
 
@@ -1177,10 +1215,14 @@ Events contain IDs, not names or email addresses, and never contain secrets. Ver
 | Ledger: account events | Per account | Retry in place, 1 s to 60 s, no limit; alert after 2 min | DLQ, alert at once |
 | Transaction: review decisions | No | 5 attempts in place, then retry topic | DLQ, alert at once |
 | Reporting and Risk projections | Versioned, so no | 5 attempts in place, then retry topic | DLQ |
-| Audit | Per chain, set by the consumer | Retry in place, no limit | DLQ, alert at once |
+| Audit, which also records `transaction.*` and `ledger.journal_posted` | Per chain, set by the consumer | Retry in place, no limit | DLQ, alert at once |
 | Notification | No | 5 attempts in place, then retry topic | DLQ |
 
-Transient: database unavailable, timeout. Permanent: schema invalid, unknown version, business rule impossible. The retry topic has delays of 1, 5 and 30 minutes, then the DLQ. DLQ records keep the original topic, partition, offset, error type, attempt count and time.
+An event older than 24 hours creates only the message in the application and no email. Otherwise a new or reset consumer group would send emails about the past.
+
+The five attempts count only errors that belong to the event. While the database is away or overloaded, every consumer repeats in place without limit, because that concerns all events and moving them would only fill the DLQ.
+
+Transient: database unavailable, timeout. Permanent: schema invalid, unknown version, business rule impossible. The retry topic has delays of 1, 5 and 30 minutes, then the DLQ. Each delay has its own partition, so events in it are due in order, and a waiting partition is paused while the others go on. Every consumer also reads its retry topic for replayed events. DLQ records keep the original topic, partition, offset, error type, attempt count and time.
 
 ---
 
@@ -1375,7 +1417,9 @@ commit Kafka offset                                  (enable.auto.commit = false
 
 A crash before the database commit means the event is processed again in full. A crash between the two commits means it is redelivered and the inbox skips it. Consumers use cooperative rebalancing, finish or abandon work when partitions are revoked, and stop fetching when their local queue is full (backpressure).
 
-**Rebuilding a projection.** Start a new consumer name that writes to new tables, let it catch up, compare, then switch. Kafka holds 7 days; for older data, export snapshots from the owning service with their versions, then consume from before the snapshot time.
+**Dead letters.** The Reporting Service stores the content of all DLQ topics in `dead_letters`. An operator sees them at `/ops/dlq` and replays one with `POST /ops/dlq/{id}/replay`: the original event goes to the retry topic of the consumer that failed, and only there. The inbox still protects against a second effect. Replay is audited. Messages that are not JSON cannot be replayed.
+
+**Rebuilding a projection.** `python -m reporting_service rebuild` reads the topics from the start with a consumer name of its own, writes to the same tables in the schema `rebuild`, reports the differences, and then switches in one transaction. Rows that have become newer meanwhile stay. Kafka holds 7 days; for older data, export snapshots from the owning service with their versions, then consume from before the snapshot time.
 
 ### 6.9 Reconciliation
 
@@ -1769,8 +1813,8 @@ Multi-stage build with `uv sync --locked`; slim runtime image; user ID 10001; re
 
 | Profile | Contents | Memory target |
 |---|---|---|
-| `core` | PostgreSQL, Kafka (1 broker), Redis, Envoy, Identity, Account, Transaction, Ledger, Mailpit | 5 GB |
-| `full` | `core` + Risk, Reconciliation, Notification, Reporting, object storage, web apps | 8 GB |
+| `core` | PostgreSQL, Kafka (1 broker), Redis, Envoy, Identity, Account, Transaction, Ledger, Notification, Reporting, Mailpit | 6 GB |
+| `full` | `core` + Risk, Reconciliation, object storage, web apps | 8 GB |
 | `obs` | Collector, Prometheus, Grafana, Loki, Tempo, Alertmanager | +2 GB |
 | `ml` | MLflow, training jobs | +3 GB |
 | `chaos` | Toxiproxy | +0.1 GB |

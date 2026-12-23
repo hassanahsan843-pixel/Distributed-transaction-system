@@ -12,13 +12,25 @@ import psycopg
 import pytest
 from confluent_kafka import Consumer
 from confluent_kafka.admin import AdminClient, NewTopic  # type: ignore[attr-defined]
-from dtps_kit.consumer import Envelope, EventConsumer, PermanentError, process
+from dtps_kit import consumer as consumer_module
+from dtps_kit.consumer import Envelope, EventConsumer, PermanentError, Subscription, headers_of, is_outage, process
 from dtps_kit.db import Database
 from dtps_kit.events import Event, InvalidEvent, publish
 from dtps_kit.ids import encode, new_id
-from dtps_kit.relay import KafkaSender, Outgoing, PermanentSendError, relay_batch, run_relay
+from dtps_kit.relay import (
+    PARKED,
+    PENDING,
+    KafkaSender,
+    Outgoing,
+    PermanentSendError,
+    clean,
+    measure,
+    relay_batch,
+    run_relay,
+)
 from psycopg import sql
 from sqlalchemy import text
+from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 pytestmark = pytest.mark.docker
@@ -165,7 +177,9 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
         await effect(connection, envelope)
 
     stop = asyncio.Event()
-    consumer = EventConsumer(KAFKA, group, [topic], database, {"ledger.account_opened": handler})
+    consumer = EventConsumer(
+        KAFKA, group, Subscription([topic], {"ledger.account_opened": handler}, replayable=False), database
+    )
     task = asyncio.create_task(consumer.run(stop))
     reader = Consumer({"bootstrap.servers": KAFKA, "group.id": f"{group}-r", "auto.offset.reset": "earliest"})
     try:
@@ -186,3 +200,77 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
     assert dead == [b"poison", refused]
     assert attempts == [1, 2, 3, 3, 4, 5, 99]
     assert await count(database, "SELECT count(*) FROM effects") == 5
+
+
+async def test_failing_event_waits_in_stages_and_then_becomes_a_dead_letter(
+    database: Database, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """One event always fails and one fails for a while. Others are never held up by them."""
+    group, topic = f"check-{uuid.uuid4().hex[:8]}", f"check-{uuid.uuid4().hex[:8]}"
+    admin = AdminClient({"bootstrap.servers": KAFKA})
+    topics = [NewTopic(topic, 1, 1), NewTopic(f"{group}.retry.v1", 3, 1), NewTopic(f"{group}.dlq.v1", 1, 1)]
+    created = admin.create_topics(topics, request_timeout=30)
+    await asyncio.to_thread(lambda: [future.result(40) for future in created.values()])
+    monkeypatch.setattr(consumer_module, "ATTEMPTS", 1)
+    monkeypatch.setattr(consumer_module, "RETRY_DELAYS", (1, 2, 3))
+    hopeless, recovers, healthy = event(new_id()), event(new_id()), event(new_id())
+    seen: list[str] = []
+
+    async def handler(connection: AsyncConnection, envelope: Envelope) -> None:
+        seen.append(envelope["event_id"])
+        if envelope["event_id"] == encode("evt", hopeless.event_id) or (
+            envelope["event_id"] == encode("evt", recovers.event_id) and seen.count(envelope["event_id"]) < 3
+        ):
+            raise RuntimeError("private content")
+        await effect(connection, envelope)
+
+    await KafkaSender(KAFKA).send(
+        [(topic, "k", json.dumps(e.envelope()).encode(), {}) for e in (hopeless, recovers, healthy)]
+    )
+    stop = asyncio.Event()
+    subscription = Subscription([topic], {"ledger.account_opened": handler}, patient=False)
+    running = asyncio.create_task(EventConsumer(KAFKA, group, subscription, database).run(stop))
+    reader = Consumer({"bootstrap.servers": KAFKA, "group.id": f"{group}-reader", "auto.offset.reset": "earliest"})
+    reader.subscribe([f"{group}.dlq.v1"])
+    async with asyncio.timeout(60):
+        while (letter := await asyncio.to_thread(reader.poll, 1)) is None or letter.error():
+            pass
+    stop.set()
+    await running
+    reader.close()
+    headers = headers_of(letter)
+    assert (headers["original-topic"], headers["original-offset"], headers["attempts"]) == (topic, "0", "4")
+    assert headers["error"] == "RuntimeError", "the text of an unexpected error can contain data"
+    assert seen.count(encode("evt", hopeless.event_id)) == 4
+    assert await count(database, "SELECT count(*) FROM effects") == 2
+    assert seen[:3] == [encode("evt", e.event_id) for e in (hopeless, recovers, healthy)]
+
+
+def test_only_errors_of_the_event_count_as_attempts() -> None:
+    class Refused(Exception):
+        def __init__(self, sqlstate: str | None) -> None:
+            self.sqlstate = sqlstate
+
+    def error(state: str | None) -> DBAPIError:
+        return DBAPIError("", {}, Refused(state))
+
+    assert all(is_outage(error(state)) for state in (None, "08006", "53300", "57P01", "40P01"))
+    assert not any(is_outage(e) for e in (error("23505"), error("22003"), error("57014"), RuntimeError()))
+
+
+async def test_old_events_are_removed_and_the_backlog_is_measured(database: Database) -> None:
+    await store(database, *(event(new_id()) for _ in range(6)))
+    async with database.transaction() as connection:
+        for change in (
+            "UPDATE outbox_events SET published_at = now() - interval '8 days' WHERE id <= 2",
+            "UPDATE outbox_events SET published_at = now() - interval '6 days' WHERE id = 3",
+            "UPDATE outbox_events SET parked_at = now() WHERE id = 4",
+            """INSERT INTO inbox_events SELECT 'c', gen_random_uuid(), 't', now() - make_interval(days => 28 + n)
+                 FROM generate_series(1, 5) AS n""",
+        ):
+            await connection.execute(text(change))
+    assert await clean(database, batch=1) == 6
+    await measure(database)
+    assert (PENDING._value.get(), PARKED._value.get()) == (2, 1)
+    assert await count(database, "SELECT count(*) FROM outbox_events") == 4
+    assert await count(database, "SELECT count(*) FROM inbox_events") == 1

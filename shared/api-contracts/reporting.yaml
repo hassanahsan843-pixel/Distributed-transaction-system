@@ -1,0 +1,482 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Reporting Service
+  version: 1.0.0
+  description: Read models, audit log and dead letters. Nothing here is authoritative for money.
+servers:
+- url: /
+paths:
+  /api/v1/accounts/{account_id}/balance-history:
+    get:
+      operationId: getBalanceHistory
+      summary: Balances after each change, newest first
+      x-permission: reports:read-balances
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page with the time of the newest data
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                - data_as_of
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/BalancePoint'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+                  data_as_of:
+                    type:
+                    - string
+                    - 'null'
+                    format: date-time
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/audit:
+    get:
+      operationId: searchAudit
+      summary: Search the audit log, newest first
+      x-permission: audit:read
+      security:
+      - userToken: []
+      parameters:
+      - name: actor_id
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: target_id
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: action
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - name: correlation_id
+        in: query
+        required: false
+        schema:
+          type: string
+          format: uuid
+      - name: outcome
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - SUCCESS
+          - DENIED
+          - FAILURE
+      - name: occurred_from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: occurred_to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: format
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - json
+          - csv
+          default: json
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page, or up to 10,000 records as CSV
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/AuditRecord'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+            text/csv:
+              schema:
+                type: string
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/audit/transactions/{transaction_id}:
+    get:
+      operationId: getTransactionAudit
+      summary: Everything recorded about one transaction, oldest first
+      x-permission: audit:read
+      security:
+      - userToken: []
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Records
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 500
+                    items:
+                      $ref: '#/components/schemas/AuditRecord'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ops/dlq:
+    get:
+      operationId: listDeadLetters
+      summary: Events that a consumer could not process
+      x-permission: dlq:read
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          type: string
+          enum:
+          - NEW
+          - REPLAYED
+      - name: consumer
+        in: query
+        required: false
+        schema:
+          type: string
+          maxLength: 100
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/DeadLetter'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ops/dlq/{letter_id}/replay:
+    post:
+      operationId: replayDeadLetter
+      summary: Send an event to the consumer that failed
+      x-permission: dlq:replay
+      security:
+      - userToken: []
+      parameters:
+      - name: letter_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '202':
+          description: Accepted
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/DeadLetter'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+  schemas:
+    BalancePoint:
+      type: object
+      additionalProperties: false
+      required:
+      - version
+      - posted
+      - held
+      - available
+      - occurred_at
+      properties:
+        version:
+          type: integer
+        posted:
+          $ref: ./common.yaml#/components/schemas/Money
+        held:
+          $ref: ./common.yaml#/components/schemas/Money
+        available:
+          $ref: ./common.yaml#/components/schemas/Money
+        occurred_at:
+          type: string
+          format: date-time
+    AuditRecord:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - event_id
+      - occurred_at
+      - producer
+      - actor_id
+      - actor_type
+      - actor_roles
+      - action
+      - target_type
+      - target_id
+      - outcome
+      - reason
+      - source_ip
+      - correlation_id
+      - details
+      properties:
+        id:
+          type: string
+          description: Chain and position
+        event_id:
+          type: string
+        occurred_at:
+          type: string
+          format: date-time
+        producer:
+          type: string
+        actor_id:
+          type:
+          - string
+          - 'null'
+        actor_type:
+          type: string
+          enum:
+          - USER
+          - SERVICE
+          - ANONYMOUS
+        actor_roles:
+          type: array
+          items:
+            type: string
+        action:
+          type: string
+        target_type:
+          type:
+          - string
+          - 'null'
+        target_id:
+          type:
+          - string
+          - 'null'
+        outcome:
+          type: string
+          enum:
+          - SUCCESS
+          - DENIED
+          - FAILURE
+        reason:
+          type:
+          - string
+          - 'null'
+        source_ip:
+          type:
+          - string
+          - 'null'
+        correlation_id:
+          type: string
+          format: uuid
+        details:
+          type: object
+    DeadLetter:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - consumer
+      - event_id
+      - event_type
+      - original_topic
+      - original_partition
+      - original_offset
+      - error
+      - attempts
+      - failed_at
+      - status
+      - replayable
+      - replayed_by
+      - replayed_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        consumer:
+          type: string
+        event_id:
+          type:
+          - string
+          - 'null'
+        event_type:
+          type:
+          - string
+          - 'null'
+        original_topic:
+          type: string
+        original_partition:
+          type:
+          - integer
+          - 'null'
+        original_offset:
+          type:
+          - integer
+          - 'null'
+        error:
+          type: string
+        attempts:
+          type: integer
+        failed_at:
+          type: string
+          format: date-time
+        status:
+          type: string
+          enum:
+          - NEW
+          - REPLAYED
+        replayable:
+          type: boolean
+        replayed_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        replayed_at:
+          type:
+          - string
+          - 'null'
+          format: date-time

@@ -64,5 +64,8 @@ GIVE_UP_AFTER: Final = timedelta(minutes=10)
 HOLD_SECONDS: Final = 15 * 60
 
 
+ENDED: frozenset[Status] = frozenset({"COMPLETED", "REVERSED", "REJECTED", "FAILED", "CANCELLED", "EXPIRED"})
+
+
 def can_change(old: str, new: str) -> bool:
     return new in TRANSITIONS.get(old, frozenset())

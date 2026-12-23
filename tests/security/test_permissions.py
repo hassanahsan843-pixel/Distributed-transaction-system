@@ -15,6 +15,8 @@ from fastapi.dependencies.models import Dependant
 from fastapi.routing import APIRoute
 from identity_service.main import service as identity_service
 from ledger_service.main import service as ledger_service
+from notification_service.main import service as notification_service
+from reporting_service.main import service as reporting_service
 from support import ORIGIN, PEM, as_service, running, signed_in
 from transaction_service.main import service as transaction_service
 
@@ -26,6 +28,8 @@ SERVICES: dict[str, tuple[Service, dict[str, Any]]] = {
     "account": (account_service, {}),
     "ledger": (ledger_service, {}),
     "transaction": (transaction_service, {}),
+    "notification": (notification_service, {}),
+    "reporting": (reporting_service, {}),
 }
 
 

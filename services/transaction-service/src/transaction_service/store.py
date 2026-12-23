@@ -10,7 +10,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from dtps_kit.context import correlation_id
-from dtps_kit.db import execute, fetch_one
+from dtps_kit.db import execute, fetch_all, fetch_one
 from dtps_kit.events import Event, publish, timestamp
 from dtps_kit.ids import encode, new_id
 from dtps_kit.money import Money
@@ -19,7 +19,7 @@ from prometheus_client import Counter
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from transaction_service.domain import EVENTS, START_WITHIN, SYSTEM_ACCOUNTS, Status, Type, can_change
+from transaction_service.domain import ENDED, EVENTS, START_WITHIN, SYSTEM_ACCOUNTS, Status, Type, can_change
 
 PRODUCER = "transaction-service"
 TRANSITIONS = Counter("transaction_status_total", "Transactions that reached a status", ["type", "status", "reason"])
@@ -30,7 +30,16 @@ class LostRace(Exception):
     """Someone else changed the transaction or its workflow first. Load it again and decide anew."""
 
 
-def status_event(row: Any) -> Event | None:
+async def _history(connection: AsyncConnection, transaction: UUID) -> list[dict[str, str]]:
+    rows = await fetch_all(
+        connection,
+        "SELECT to_status, changed_at FROM transaction_status_history WHERE transaction_id = :id ORDER BY version",
+        id=transaction,
+    )
+    return [{"status": row.to_status, "at": timestamp(row.changed_at)} for row in rows]
+
+
+def status_event(row: Any, history: list[dict[str, str]] | None = None) -> Event | None:
     name = EVENTS.get(row.status)
     if name is None:
         return None
@@ -48,6 +57,8 @@ def status_event(row: Any) -> Event | None:
         "reverses_transaction_id": encode("txn", row.reverses_transaction_id) if row.reverses_transaction_id else None,
         "created_at": timestamp(row.created_at),
     } | {k: encode("usr", v) if v else None for k, v in owners.items()}
+    if history:
+        data["history"] = history
     return Event(name, PRODUCER, "transaction", row.id, row.version, data, "txn")
 
 
@@ -127,7 +138,8 @@ async def change_status(
     )
     if changed is None:
         raise LostRace(f"{row.status} to {status}")
-    event = status_event(changed)
+    # The audit log needs every status, also those that have no event of their own (FR-13.2)
+    event = status_event(changed, await _history(connection, row.id) if status in ENDED else None)
     if event:
         await publish(connection, event)
     TRANSITIONS.labels(changed.type, status, reason or "").inc()

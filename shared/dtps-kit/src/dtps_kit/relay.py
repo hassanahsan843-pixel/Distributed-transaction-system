@@ -1,8 +1,10 @@
 """Outbox relay: sends stored events to Kafka in order, one active relay per database (Blueprint 6.7)."""
 
 import asyncio
+import contextlib
 import json
 import logging
+import time
 from collections.abc import Mapping
 from functools import partial
 from typing import Protocol
@@ -17,6 +19,8 @@ from dtps_kit.db import Database
 log = logging.getLogger(__name__)
 PUBLISHED = Counter("outbox_published_total", "Events sent to Kafka")
 OLDEST = Gauge("outbox_oldest_seconds", "Age of the oldest event that has not been sent")
+PENDING = Gauge("outbox_pending", "Events that have not been sent")
+PARKED = Gauge("outbox_parked", "Events that the broker refuses for good")
 LOCK = 0x64747073  # "dtps": the same number in every database, because locks are per database
 
 
@@ -113,6 +117,58 @@ async def relay_batch(connection: AsyncConnection, sender: Sender, limit: int = 
     return len(done) + len(parked)
 
 
+async def measure(database: Database) -> None:
+    async with database.transaction() as connection:
+        row = (
+            await connection.execute(
+                text("""SELECT count(*) FILTER (WHERE parked_at IS NULL) AS pending, count(parked_at) AS parked
+                          FROM outbox_events WHERE published_at IS NULL""")
+            )
+        ).one()
+    PENDING.set(row.pending)
+    PARKED.set(row.parked)
+
+
+async def clean(database: Database, batch: int = 5000) -> int:
+    """Removes what nobody needs any more (Blueprint 3.1). Small steps, so that no lock is held for long."""
+    statements = [
+        """DELETE FROM outbox_events WHERE id IN (SELECT id FROM outbox_events
+            WHERE published_at < now() - interval '7 days' ORDER BY published_at LIMIT :batch)""",
+        """DELETE FROM inbox_events WHERE (consumer, event_id) IN (SELECT consumer, event_id FROM inbox_events
+            WHERE processed_at < now() - interval '30 days' ORDER BY processed_at LIMIT :batch)""",
+    ]
+    async with database.transaction() as connection:
+        if await connection.scalar(text("SELECT to_regclass('idempotency_keys') IS NOT NULL")):
+            # The key itself stays for ever (BR-23)
+            statements.append("""UPDATE idempotency_keys SET response_body = NULL WHERE (user_id, idempotency_key) IN
+                (SELECT user_id, idempotency_key FROM idempotency_keys
+                  WHERE response_body IS NOT NULL AND created_at < now() - interval '90 days' LIMIT :batch)""")
+    total = 0
+    for statement in statements:
+        while True:
+            async with database.transaction() as connection:
+                count = (await connection.execute(text(statement), {"batch": batch})).rowcount
+            total += count
+            if count < batch:
+                break
+    return total
+
+
+async def look_after(database: Database, stop: asyncio.Event) -> None:
+    """Runs beside the active relay, so once for each database."""
+    cleaned = float("-inf")
+    while not stop.is_set():
+        try:
+            await measure(database)
+            if time.monotonic() - cleaned > 3600:
+                cleaned = time.monotonic()
+                log.info("old events removed", extra={"count": await clean(database)})
+        except Exception:
+            log.exception("outbox was not measured or cleaned")
+        with contextlib.suppress(TimeoutError):
+            await asyncio.wait_for(stop.wait(), 10)
+
+
 async def run_relay(database: Database, sender: Sender, stop: asyncio.Event) -> None:
     while not stop.is_set():
         try:
@@ -123,11 +179,13 @@ async def run_relay(database: Database, sender: Sender, stop: asyncio.Event) -> 
                     await asyncio.sleep(1)
                     continue
                 log.info("relay is active")
+                care = asyncio.create_task(look_after(database, stop))
                 try:
                     while not stop.is_set():
                         if await relay_batch(connection, sender) == 0:
                             await asyncio.sleep(0.05)
                 finally:
+                    care.cancel()
                     # Close the session for real, so that a pooled connection cannot keep the lock
                     await connection.invalidate()
         except Exception:

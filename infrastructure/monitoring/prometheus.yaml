@@ -11,3 +11,7 @@ scrape_configs:
           - ledger-background:8000
           - transaction:8000
           - transaction-background:8000
+          - notification:8000
+          - notification-background:8000
+          - reporting:8000
+          - reporting-background:8000

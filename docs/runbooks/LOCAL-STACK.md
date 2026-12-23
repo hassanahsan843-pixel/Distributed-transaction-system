@@ -32,9 +32,29 @@ Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources
 |---|---|
 | `scripts/check.sh` | Service, security, kit and specification tests, in parallel, on their own PostgreSQL, Kafka and Redis |
 | `scripts/e2e.sh e2e` | Use cases through the gateway of the running stack |
-| `scripts/e2e.sh recovery` | Opens accounts while relays and consumers are killed |
+| `scripts/e2e.sh recovery test_account_opening.py` | Opens accounts while processes are killed |
+| `scripts/e2e.sh recovery test_transfers.py` | 100 transfers while APIs, workers and PostgreSQL are killed, then all invariants |
+| `scripts/e2e.sh recovery test_events.py` | Transfers without Kafka and mail, then consumers that die again and again |
+| `scripts/soak.sh` | Concurrency tests 20 times and 10,000 random operation sequences. About half an hour |
+| `scripts/benchmark.sh 10,20,40 12` | Transfers per second on the running stack |
+| `scripts/benchmark.sh ledger` | The ledger alone, on a PostgreSQL of its own |
 
 The first use builds the image `dtps-dev:local`: see [the toolchain check](../../tools/toolchain-check/README.md).
+
+## Emails, dead letters and the audit log
+
+The Notification Service sends real emails to Mailpit, which is only reachable inside the network. The last ones:
+
+```bash
+docker compose exec reporting python -c "import json, urllib.request as r; [print(m['To'][0]['Address'], '|', m['Subject']) for m in json.load(r.urlopen('http://mail:8025/api/v1/messages?limit=20'))['messages']]"
+```
+
+| Task | How |
+|---|---|
+| Events that a consumer could not process | `GET /api/v1/ops/dlq` as OPERATOR |
+| Send one again after the cause is fixed | `POST /api/v1/ops/dlq/{id}/replay` with a reason. Only the consumer that failed gets it |
+| Check the audit log | `docker compose run --rm --no-deps reporting verify-audit`. Exit code 1 means that it was changed |
+| Build the read models again | `docker compose run --rm --no-deps reporting rebuild`. Safe while everything runs |
 
 ## Stop
 

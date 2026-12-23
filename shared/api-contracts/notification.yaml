@@ -1,0 +1,241 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Notification Service
+  version: 1.0.0
+  description: Messages to customers in the application, and what they want to receive by email.
+servers:
+- url: /
+paths:
+  /api/v1/notifications:
+    get:
+      operationId: listNotifications
+      summary: Own messages, newest first
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - name: unread
+        in: query
+        required: false
+        schema:
+          type: boolean
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Notification'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/notifications/{notification_id}/read:
+    post:
+      operationId: readNotification
+      summary: Mark a message as read
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - name: notification_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: The message
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Notification'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/notification-preferences:
+    get:
+      operationId: getNotificationPreferences
+      summary: Own preferences
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: All preferences
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 4
+                    items:
+                      $ref: '#/components/schemas/Preference'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+    put:
+      operationId: setNotificationPreferences
+      summary: Change own preferences. Security messages cannot be switched off
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - items
+              properties:
+                items:
+                  type: array
+                  maxItems: 4
+                  items:
+                    $ref: '#/components/schemas/Preference'
+      responses:
+        '200':
+          description: All preferences
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                properties:
+                  items:
+                    type: array
+                    maxItems: 4
+                    items:
+                      $ref: '#/components/schemas/Preference'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+  schemas:
+    Notification:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - template
+      - title
+      - text
+      - transaction_id
+      - read
+      - created_at
+      properties:
+        id:
+          type: string
+          format: uuid
+        template:
+          type: string
+        title:
+          type: string
+        text:
+          type: string
+        transaction_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/TransactionId
+          - type: 'null'
+        read:
+          type: boolean
+        created_at:
+          type: string
+          format: date-time
+    Preference:
+      type: object
+      additionalProperties: false
+      required:
+      - category
+      - channel
+      - enabled
+      properties:
+        category:
+          type: string
+          enum:
+          - TRANSACTIONS
+          - INCOMING_FUNDS
+        channel:
+          type: string
+          enum:
+          - EMAIL
+          - IN_APP
+        enabled:
+          type: boolean

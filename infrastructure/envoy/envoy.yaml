@@ -117,6 +117,7 @@ static_resources:
                         - match: { safe_regex: { regex: "/api/v1/accounts/[^/]+/balance" } }
                           route: { cluster: ledger, timeout: 15s }
                         - { match: { path_separated_prefix: /api/v1/ledger }, route: { cluster: ledger, timeout: 15s } }
+                        - { match: { safe_regex: { regex: "/api/v1/accounts/[^/]+/balance-history" } }, route: { cluster: reporting, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/accounts }, route: { cluster: account, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/admin/accounts }, route: { cluster: account, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/limit-approvals }, route: { cluster: account, timeout: 15s } }
@@ -124,6 +125,10 @@ static_resources:
                         - { match: { path_separated_prefix: /api/v1/deposits }, route: { cluster: transaction, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/adjustments }, route: { cluster: transaction, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/transaction-approvals }, route: { cluster: transaction, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/notifications }, route: { cluster: notification, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/notification-preferences }, route: { cluster: notification, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/audit }, route: { cluster: reporting, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/ops/dlq }, route: { cluster: reporting, timeout: 15s } }
 
   clusters:
     - name: identity
@@ -154,3 +159,17 @@ static_resources:
       load_assignment:
         cluster_name: transaction
         endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: transaction, port_value: 8000 } } } }] }]
+    - name: notification
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: notification
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: notification, port_value: 8000 } } } }] }]
+    - name: reporting
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: reporting
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: reporting, port_value: 8000 } } } }] }]

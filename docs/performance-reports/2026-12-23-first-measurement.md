@@ -45,7 +45,9 @@ The target **stays at 500 per second, for a cluster of a stated size**, and is m
 | Ledger postings under concurrency | 20 of 20 rounds passed |
 | Two workers, unreliable network | 20 of 20 rounds passed |
 | Random operation sequences against a model | 10,000 passed, as 4 runs of 2,500 with independent random seeds |
-| 100 transfers while services and PostgreSQL were killed 8 times | All settled, no invariant violated |
+| 100 transfers during 8 rounds of kills, including PostgreSQL | All 100 completed, no invariant violated. See the correction below |
+
+**Correction.** The first version of this report, in commit `5440215`, already claimed the result with the kills. That was wrong. The signal that starts the kills was hidden by pytest, so all 8 rounds came after the test had ended and proved nothing. The test now works until every round is reported to it, and the script fails if a test ends too early. The result above is from the corrected test, run on the Phase 3 code.
 
 Earlier attempts did not all pass:
 

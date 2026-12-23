@@ -1,0 +1,70 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/notification.delivery_failed/v1.json",
+  "title": "notification.delivery_failed",
+  "description": "An email could not be delivered after all attempts.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "notification.delivery_failed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "notification-service"
+    },
+    "aggregate_type": {
+      "const": "notification"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "notification_id",
+        "user_id",
+        "template",
+        "attempts"
+      ],
+      "properties": {
+        "notification_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "user_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        },
+        "template": {
+          "type": "string"
+        },
+        "attempts": {
+          "type": "integer",
+          "minimum": 1
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "notification.delivery_failed",
+      "version": 1,
+      "aggregate_type": "notification",
+      "aggregate_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "notification-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "notification_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+        "user_id": "usr_11111111111111111111111111111111",
+        "template": "transfer_completed",
+        "attempts": 8
+      }
+    }
+  ]
+}

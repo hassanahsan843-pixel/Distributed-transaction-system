@@ -6,7 +6,8 @@ OpenAPI 3.1 files, one per service, with shared parts in `common.yaml`. Rules ar
 |---|---|
 | `identity.yaml`, `account.yaml` | 1 |
 | `transaction.yaml`, `ledger.yaml` | 2 |
-| Risk, reconciliation, notification, reporting | Written at the start of the phase that builds them |
+| `notification.yaml`, `reporting.yaml` (history, audit, dead letters) | 3 |
+| Risk, reconciliation and the reports | Written at the start of the phase that builds them |
 
 - The contract is changed first, then the code. From Phase 1, CI compares each running service with its file.
 - `x-permission` names the permission an operation needs. The permission matrix test is generated from it.

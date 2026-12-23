@@ -57,6 +57,18 @@ x-transaction: &transaction
   environment: { <<: *environment, DTPS_CLIENT_ID: transaction-service, DTPS_POOL_SIZE: "8", DTPS_TRANSFERS_PER_MINUTE: "${DTPS_TRANSFERS_PER_MINUTE:-30}" }
   volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: transaction } }]
 
+x-notification: &notification
+  image: dtps-notification:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: notification-service }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: notification } }]
+
+x-reporting: &reporting
+  image: dtps-reporting:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: reporting-service, DTPS_POOL_SIZE: "8" }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: reporting } }]
+
 services:
   # Infrastructure
 
@@ -207,6 +219,32 @@ services:
     depends_on: { databases: { condition: service_completed_successfully } }
     networks: [internal]
 
+  notification-setup:
+    <<: [*hardened, *notification]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: notification }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: notification-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
+  reporting-setup:
+    <<: [*hardened, *reporting]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: reporting }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: reporting-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
   # Services
 
   identity:
@@ -261,6 +299,32 @@ services:
     command: [background] # relay, consumer, workflows and scheduled jobs in one process, to save memory on one computer
     depends_on:
       transaction-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
+  notification:
+    <<: [*service, *notification]
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { notification-setup: { condition: service_completed_successfully } }
+
+  notification-background:
+    <<: [*service, *notification]
+    command: [background] # relay, consumer and email delivery in one process, to save memory on one computer
+    depends_on:
+      notification-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
+
+  reporting:
+    <<: [*service, *reporting]
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { reporting-setup: { condition: service_completed_successfully } }
+
+  reporting-background:
+    <<: [*service, *reporting]
+    command: [background] # relay and consumers in one process, to save memory on one computer
+    depends_on:
+      reporting-setup: { condition: service_completed_successfully }
       topics: { condition: service_completed_successfully }
 
   gateway:

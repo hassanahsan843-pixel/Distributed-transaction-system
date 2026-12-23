@@ -25,15 +25,34 @@ case ${1:-e2e} in
       dtps-dev:local pytest -p no:cacheprovider -q --tb=short -m recovery "tests/recovery/${2:-}" >/dev/null
     docker network connect dtps_edge "$name"
     docker start "$name" >/dev/null
-    # The test says when it is under way
-    until docker logs "$name" 2>&1 | grep -q "KILL NOW" || [ "$(docker inspect -f '{{.State.Running}}' "$name")" = false ]; do sleep 0.5; done
-    for victims in "transaction" "account-background" "ledger" "ledger-background transaction" "transaction-background" \
-      "transaction transaction-background account" "postgres" "ledger transaction-background"; do
+    # The test says when its work is under way, and works until every round of kills is reported to it.
+    # Without this, kills could come after the end of the test and prove nothing
+    alive() { [ "$(docker inspect -f '{{.State.Running}}' "$name")" = true ]; }
+    report() { docker exec "$name" sh -c 'echo x >> /tmp/killed' || early=1; }
+    early=0
+    until docker exec "$name" test -f /tmp/kill-now 2>/dev/null || ! alive; do sleep 0.5; done
+    if [ "${2:-}" = test_events.py ]; then
+      # No events and no mail for a while, then consumers that die again and again
+      docker kill -s KILL dtps-kafka-1 dtps-mail-1 >/dev/null; echo "stopped kafka and mail"; sleep 15
+      docker start dtps-kafka-1 dtps-mail-1 >/dev/null; echo "started kafka and mail"
+      report
+      victims_all=("reporting-background" "notification-background" "reporting-background notification-background" "transaction-background reporting-background")
+      sleep 6
+    else
+      victims_all=("transaction" "account-background" "ledger" "ledger-background transaction" "transaction-background"
+        "transaction transaction-background account" "postgres" "ledger transaction-background")
+    fi
+    for victims in "${victims_all[@]}"; do
       # shellcheck disable=SC2086
       names=$(printf 'dtps-%s-1 ' $victims)
+      # shellcheck disable=SC2086
       docker kill -s KILL $names >/dev/null; sleep 0.5; docker start $names >/dev/null
       echo "killed $victims"; sleep 1
+      report
+      [ $early = 0 ] || break
     done
-    code=$(docker wait "$name"); docker logs "$name"; exit "$code"
+    code=$(docker wait "$name"); docker logs "$name"
+    [ $early = 0 ] || { echo "INVALID: the test ended before every process was killed"; exit 1; }
+    exit "$code"
     ;;
 esac

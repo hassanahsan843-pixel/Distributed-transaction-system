@@ -8,6 +8,17 @@ topics:
   dtps.reconciliation.events.v1: { partitions: 1 }
   dtps.notification.events.v1: { partitions: 1 }
   dtps.audit.events.v1: { partitions: 6 }
+  # Retry stages wait 1, 5 and 30 minutes. Each stage has its own partition, so its events are due in order
+  account-service.retry.v1: { partitions: 3 }
+  ledger-service.retry.v1: { partitions: 3 }
+  transaction-service.retry.v1: { partitions: 3 }
+  notification-service.retry.v1: { partitions: 3 }
+  reporting-service.retry.v1: { partitions: 3 }
+  reporting-audit.retry.v1: { partitions: 3 }
   account-service.dlq.v1: { partitions: 1, retention_days: 30 }
   ledger-service.dlq.v1: { partitions: 1, retention_days: 30 }
+  transaction-service.dlq.v1: { partitions: 1, retention_days: 30 }
+  notification-service.dlq.v1: { partitions: 1, retention_days: 30 }
+  reporting-service.dlq.v1: { partitions: 1, retention_days: 30 }
+  reporting-audit.dlq.v1: { partitions: 1, retention_days: 30 }
 defaults: { retention_days: 7 }

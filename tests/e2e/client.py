@@ -2,6 +2,7 @@
 
 import asyncio
 import os
+import re
 import uuid
 from collections.abc import Awaitable, Callable
 from dataclasses import dataclass, field
@@ -23,6 +24,19 @@ async def reset_limits() -> None:
     async for key in redis.scan_iter("rate:*"):
         await redis.delete(key)
     await redis.aclose()
+
+
+KILL_NOW, KILLED = Path("/tmp/kill-now"), Path("/tmp/killed")  # noqa: S108  a container of its own
+
+
+def ready_for_kills() -> None:
+    """Tells scripts/e2e.sh that the work is under way. A file, because pytest hides what a test prints."""
+    KILL_NOW.touch()
+
+
+def kill_rounds() -> int:
+    """How many rounds of kills scripts/e2e.sh has finished. The work must go on until the last one."""
+    return len(KILLED.read_text("utf-8").split()) if KILLED.exists() else 0
 
 
 async def until[T](check: Callable[[], Awaitable[T | None]], seconds: float = 20) -> T:
@@ -60,7 +74,10 @@ class Person:
         given = {"Idempotency-Key": key or uuid.uuid4().hex} | headers
 
         async def attempt() -> dict[str, Any] | None:
-            response = await self.post("/api/v1/accounts", body, **given)
+            try:
+                response = await self.post("/api/v1/accounts", body, **given)
+            except httpx.TransportError:
+                return None
             # 503 for a moment after registration, until the account service knows the user
             if response.status_code == 503:
                 return None
@@ -114,18 +131,21 @@ async def finished(person: Person, transaction: str, seconds: float = 60) -> dic
     return await until(check, seconds)
 
 
-async def service_token(audience: str, scope: str) -> dict[str, str]:
-    """Phase 3 builds the Notification Service. Until then the tests ask for links in its name."""
-    body = {
-        "client_id": "notification-service",
-        "client_secret": (SECRETS / "notification/dtps_client_secret").read_text("utf-8"),
-        "audience": audience,
-        "scopes": [scope],
-    }
-    async with httpx.AsyncClient(base_url="http://identity:8000") as identity:
-        response = await identity.post("/internal/v1/service-token", json=body)
-    response.raise_for_status()
-    return {"Authorization": f"Bearer {response.json()['access_token']}"}
+async def mails(address: str, subject: str) -> list[dict[str, Any]]:
+    """What the mail server has received for this address."""
+    async with httpx.AsyncClient(base_url="http://mail:8025") as mail:
+        query = {"query": f'to:"{address}" subject:"{subject}"'}
+        found = (await mail.get("/api/v1/search", params=query)).json()["messages"]
+        return [(await mail.get(f"/api/v1/message/{m['ID']}")).json() for m in found]
+
+
+async def link_token(address: str, subject: str) -> str:
+    async def check() -> str | None:
+        found = await mails(address, subject)
+        match = re.search(r"#token=([\w-]+)", found[0]["Text"]) if found else None
+        return match[1] if match else None
+
+    return await until(check, 40)
 
 
 async def administrator(http: httpx.AsyncClient) -> Person:
@@ -146,15 +166,8 @@ async def customer(http: httpx.AsyncClient, admin: Person) -> Person:
     """UC-01: register, open the link, log in."""
     person = await register(http)
     assert (await person.login()).json()["code"] == "EMAIL_NOT_VERIFIED"
-    found = await admin.get("/api/v1/admin/users", email=person.email)
-    user = found.json()["items"][0]["id"]
-    async with httpx.AsyncClient(base_url="http://identity:8000") as identity:
-        made = await identity.post(
-            f"/internal/v1/users/{user}/action-tokens",
-            json={"purpose": "VERIFY_EMAIL"},
-            headers=await service_token("identity-service", "identity:action-token"),
-        )
-    verified = await http.post("/api/v1/auth/verify-email", json={"token": made.json()["token"]})
+    token = await link_token(person.email, "Confirm your address")
+    verified = await http.post("/api/v1/auth/verify-email", json={"token": token})
     assert verified.status_code == 204, verified.text
     assert (await person.login()).status_code == 200
     return person

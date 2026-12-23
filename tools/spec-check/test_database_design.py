@@ -54,7 +54,7 @@ def prepare(url: str) -> str:
     prefix = f"spec_{uuid.uuid4().hex[:8]}_"
     base = f"{url.rsplit('/', 1)[0]}/{prefix}"
     with psycopg.connect(url, autocommit=True) as admin:
-        for role in ("ledger_app", "recon_reader"):
+        for role in ("ledger_app", "recon_reader", "reporting_app"):
             if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
                 admin.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
         for name in DATABASES:

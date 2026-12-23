@@ -113,7 +113,8 @@ async def running(
         async with httpx.AsyncClient(
             transport=own, base_url="https://test", headers={"X-Client-IP": address}
         ) as client:
-            yield Running(client, resources, app, service.handlers)
+            handlers = {k: v for s in service.all_subscriptions() for k, v in s.handlers.items()}
+            yield Running(client, resources, app, handlers)
         await resources.close()
     finally:
         with psycopg.connect(POSTGRES, autocommit=True) as admin:

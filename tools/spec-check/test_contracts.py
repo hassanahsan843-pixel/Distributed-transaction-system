@@ -86,10 +86,11 @@ def test_request_objects_refuse_unknown_fields() -> None:
 
 def test_paths_match_the_blueprint() -> None:
     section = BLUEPRINT.split("### 4.3 Public endpoints")[1].split("### 4.4")[0]
-    section = section.split("| **Risk** |")[0]
+    later = re.compile(r"/(risk|reviews|admin/reconciliation|reports|analytics|ops/health|ops/metrics)\b|/statements$")
     documented = {
         (m.lower(), "/api/v1" + re.sub(r"{\w+}", "{}", p))
         for m, p in re.findall(r"`(GET|POST|PUT|PATCH|DELETE) (/[^`]+)`", section)
+        if not later.search(p)
     }
     internal = BLUEPRINT.split("### 4.5 Internal endpoints")[1].split("## 5.")[0]
     documented |= {
@@ -122,7 +123,7 @@ def test_event_schema_and_example(path: Path) -> None:
 def test_events_match_the_catalogue() -> None:
     section = BLUEPRINT.split("### 5.4 Catalogue")[1].split("### 5.5")[0]
     catalogue = set(re.findall(r"`([a-z]+\.[a-z_]+)`", section))
-    later_phases = {e for e in catalogue if e.split(".")[0] in {"risk", "reconciliation", "notification"}}
+    later_phases = {e for e in catalogue if e.split(".")[0] in {"risk", "reconciliation"}}
     assert {p.parent.name for p in EVENT_FILES} == catalogue - later_phases
 
 
