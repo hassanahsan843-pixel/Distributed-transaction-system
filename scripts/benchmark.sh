@@ -15,9 +15,9 @@ if [ "${1:-}" = ledger ]; then
     "$(sed -n 's/^POSTGRES_IMAGE=//p' infrastructure/docker/images.env)" >/dev/null
   until docker exec "$server" pg_isready -h 127.0.0.1 -U postgres >/dev/null 2>&1; do sleep 0.5; done
   docker run --rm --network "$server" -m 512m -v "$here:/workspace:ro" \
-    -e PYTHONPATH=/workspace/tests:/workspace/tools/invariant-checker:/workspace/services/ledger-service/src:/workspace/shared/dtps-kit/src \
+    -e PYTHONPATH=/workspace/tests:/workspace/tools/invariant-checker:/workspace/services/ledger-service/src:/workspace/services/identity-service/src:/workspace/shared/dtps-kit/src \
     -e DTPS_TEST_POSTGRES_URL="postgresql://postgres:local-check-only@$server:5432/postgres" \
-    dtps-dev:local python tests/performance/ledger.py 2>/dev/null
+    dtps-dev:local python tests/performance/ledger.py
   exit
 fi
 volume=dtps_benchmark

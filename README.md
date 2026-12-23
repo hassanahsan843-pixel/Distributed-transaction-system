@@ -2,7 +2,7 @@
 
 A platform that moves money between accounts through independent services, records it in a double-entry ledger, recovers from failures and explains every transaction. It uses synthetic data and simulated providers only.
 
-**Status:** Phase 1 is built. People can register, log in and open accounts, and the ledger opens a balance for each account. Transfers do not exist yet (Phase 2), and no performance has been measured.
+**Status:** Phase 2 is built. Money moves between accounts through a double-entry ledger, with approvals, cancellation and reversals, and survives crashes of every service. This machine completes about 15 transfers per second. The target of 500 is not demonstrated yet, see the [first measurement](docs/performance-reports/2026-12-23-first-measurement.md).
 
 ## Documents
 

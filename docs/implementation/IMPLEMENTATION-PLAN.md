@@ -77,7 +77,9 @@ Critical path: 0 → 1 → 2 → 3 → 4 → 6 → 7 → 8 → 9. Phase 5 can ru
 | Phase 0 | Complete on 2026-12-23. All checks pass locally. The GitHub workflow has not run yet, because there is no remote repository. No licence has been chosen |
 | Phase 1 | Built on 2026-12-23. Gate G1 is met on the local stack: UC-01, UC-02 and UC-10 through the gateway, every route against its contract and all roles, one trace across Account, Kafka and Ledger, and 32 accounts activated exactly once while relays and consumers were killed 12 times |
 | Left open in Phase 1 | The CI workflow has not run on GitHub. Loki and Alertmanager join the `obs` profile with the first dashboards. Verification links are created by the tests until the Notification Service exists (Phase 3) |
-| Phases 2 to 9 | Not started |
+| Phase 2 | Built on 2026-12-23. Gate G2 is met on the local stack: concurrency tests 20 times, 10,000 random sequences, and 100 transfers through 8 rounds of kills without a violated invariant. [Report](../performance-reports/2026-12-23-first-measurement.md) |
+| Left open in Phase 2 | NFR-PERF-01 is kept but not demonstrated: about 15 transfers per second here instead of 500. Transfers skip the risk check until Phase 4. The nightly workflow has not run on GitHub |
+| Phases 3 to 9 | Not started |
 
 ---
 

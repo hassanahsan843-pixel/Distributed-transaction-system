@@ -193,7 +193,7 @@ class Bank:
             stop.set()
             await asyncio.gather(*tasks)
 
-    async def settle(self, seconds: float = 40, workers: int = 1) -> None:
+    async def settle(self, seconds: float = 150, workers: int = 1) -> None:
         """Works until every workflow has ended. Waiting times between attempts are skipped."""
         async with self.working(workers), asyncio.timeout(seconds):
             while True:
