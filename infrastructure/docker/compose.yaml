@@ -51,6 +51,12 @@ x-ledger: &ledger
   environment: { <<: *environment, DTPS_CLIENT_ID: ledger-service }
   volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: ledger } }]
 
+x-transaction: &transaction
+  image: dtps-transaction:local
+  pull_policy: never
+  environment: { <<: *environment, DTPS_CLIENT_ID: transaction-service, DTPS_POOL_SIZE: "8", DTPS_TRANSFERS_PER_MINUTE: "${DTPS_TRANSFERS_PER_MINUTE:-30}" }
+  volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: transaction } }]
+
 services:
   # Infrastructure
 
@@ -188,6 +194,19 @@ services:
     depends_on: { databases: { condition: service_completed_successfully } }
     networks: [internal]
 
+  transaction-setup:
+    <<: [*hardened, *transaction]
+    profiles: [core, full]
+    build:
+      context: .
+      dockerfile: infrastructure/docker/service.Dockerfile
+      args: { <<: *args, SERVICE: transaction }
+    command: [migrate]
+    volumes:
+      - { type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: transaction-setup } }
+    depends_on: { databases: { condition: service_completed_successfully } }
+    networks: [internal]
+
   # Services
 
   identity:
@@ -197,10 +216,10 @@ services:
     healthcheck: *health
     depends_on: { identity-setup: { condition: service_completed_successfully } }
 
-  identity-relay:
+  identity-background:
     <<: [*service, *identity]
-    command: [relay]
-    depends_on: &identity-ready
+    command: [background] # relay, consumer and scheduled jobs in one process, to save memory on one computer
+    depends_on:
       identity-setup: { condition: service_completed_successfully }
       topics: { condition: service_completed_successfully }
 
@@ -210,17 +229,12 @@ services:
     healthcheck: *health
     depends_on: { account-setup: { condition: service_completed_successfully } }
 
-  account-relay:
+  account-background:
     <<: [*service, *account]
-    command: [relay]
-    depends_on: &account-ready
+    command: [background] # relay, consumer and scheduled jobs in one process, to save memory on one computer
+    depends_on:
       account-setup: { condition: service_completed_successfully }
       topics: { condition: service_completed_successfully }
-
-  account-consumer:
-    <<: [*service, *account]
-    command: [consume]
-    depends_on: *account-ready
 
   ledger:
     <<: [*service, *ledger]
@@ -228,17 +242,26 @@ services:
     healthcheck: *health
     depends_on: { ledger-setup: { condition: service_completed_successfully } }
 
-  ledger-relay:
+  ledger-background:
     <<: [*service, *ledger]
-    command: [relay]
-    depends_on: &ledger-ready
+    command: [background] # relay, consumer and scheduled jobs in one process, to save memory on one computer
+    depends_on:
       ledger-setup: { condition: service_completed_successfully }
       topics: { condition: service_completed_successfully }
 
-  ledger-consumer:
-    <<: [*service, *ledger]
-    command: [consume]
-    depends_on: *ledger-ready
+  transaction:
+    <<: [*service, *transaction]
+    mem_limit: 256m
+    networks: [internal, edge]
+    healthcheck: *health
+    depends_on: { transaction-setup: { condition: service_completed_successfully } }
+
+  transaction-background:
+    <<: [*service, *transaction]
+    command: [background] # relay, consumer, workflows and scheduled jobs in one process, to save memory on one computer
+    depends_on:
+      transaction-setup: { condition: service_completed_successfully }
+      topics: { condition: service_completed_successfully }
 
   gateway:
     <<: *hardened
@@ -258,6 +281,7 @@ services:
       identity: { condition: service_healthy }
       account: { condition: service_healthy }
       ledger: { condition: service_healthy }
+      transaction: { condition: service_healthy }
     restart: unless-stopped
     mem_limit: 128m
     networks: [edge]

@@ -120,6 +120,10 @@ static_resources:
                         - { match: { path_separated_prefix: /api/v1/accounts }, route: { cluster: account, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/admin/accounts }, route: { cluster: account, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/limit-approvals }, route: { cluster: account, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/transactions }, route: { cluster: transaction, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/deposits }, route: { cluster: transaction, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/adjustments }, route: { cluster: transaction, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/transaction-approvals }, route: { cluster: transaction, timeout: 15s } }
 
   clusters:
     - name: identity
@@ -143,3 +147,10 @@ static_resources:
       load_assignment:
         cluster_name: ledger
         endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: ledger, port_value: 8000 } } } }] }]
+    - name: transaction
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: transaction
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: transaction, port_value: 8000 } } } }] }]

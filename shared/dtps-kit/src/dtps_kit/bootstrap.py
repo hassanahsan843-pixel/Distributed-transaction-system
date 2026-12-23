@@ -10,7 +10,7 @@ from pathlib import Path
 import psycopg
 from psycopg import sql
 
-# The ledger migration grants its runtime role exactly what it needs, so it gets no default rights
+# These migrations grant the runtime role exactly what it needs, so it gets no default rights
 EXPLICIT_GRANTS = frozenset({"ledger", "transaction"})
 
 
@@ -31,7 +31,7 @@ def create_service_database(
         _role(admin, f"{service}_owner", owner_password)
         _role(admin, f"{service}_app", app_password)
         if (
-            service == "ledger"
+            service in EXPLICIT_GRANTS
             and not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = 'recon_reader'").fetchone()
         ):
             admin.execute("CREATE ROLE recon_reader NOLOGIN")

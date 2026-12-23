@@ -158,6 +158,7 @@ A service is one image started with different commands, so the parts scale and f
 | Consumer | `consume` | All that subscribe |
 | Saga worker | `saga` | Transaction |
 | Scheduler | `schedule` | Ledger (hold expiry), Transaction (expiry), Reconciliation, Identity (cleanup) |
+| All background work | `background` | All. Relay, consumer, workers and scheduler in one process, for the local Compose profile, where memory matters more than separate scaling |
 | Migration | `migrate` | All, as a one-off job before a release |
 
 ---

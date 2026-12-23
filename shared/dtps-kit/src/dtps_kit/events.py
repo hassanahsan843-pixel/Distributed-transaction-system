@@ -119,21 +119,22 @@ _INSERT = text("""
 
 
 async def publish(connection: AsyncConnection, *events: Event) -> None:
-    """Store events in the caller's database transaction. The relay sends them later."""
+    """Store events in the caller's database transaction. The relay sends them later, in this order."""
+    headers = json.dumps(current_headers())
+    rows = []
     for event in events:
         envelope = event.envelope()
         validate(envelope)
-        await connection.execute(
-            _INSERT,
-            {
-                "event_id": event.event_id,
-                "topic": topic_for(event.event_type),
-                "key": str(event.key or event.aggregate_id),
-                "event_type": event.event_type,
-                "aggregate_type": event.aggregate_type,
-                "aggregate_id": event.aggregate_id,
-                "aggregate_version": event.aggregate_version,
-                "payload": json.dumps(envelope),
-                "headers": json.dumps(current_headers()),
-            },
-        )
+        rows.append({
+            "event_id": event.event_id,
+            "topic": topic_for(event.event_type),
+            "key": str(event.key or event.aggregate_id),
+            "event_type": event.event_type,
+            "aggregate_type": event.aggregate_type,
+            "aggregate_id": event.aggregate_id,
+            "aggregate_version": event.aggregate_version,
+            "payload": json.dumps(envelope),
+            "headers": headers,
+        })  # fmt: skip
+    if rows:
+        await connection.execute(_INSERT, rows if len(rows) > 1 else rows[0])

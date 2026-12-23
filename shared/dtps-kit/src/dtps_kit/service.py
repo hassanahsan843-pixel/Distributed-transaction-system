@@ -32,13 +32,13 @@ from dtps_kit.settings import Settings
 class Resources:
     """Connections shared by the parts of one process."""
 
-    def __init__(self, name: str, settings: Settings) -> None:
+    def __init__(self, name: str, settings: Settings, transport: httpx.AsyncBaseTransport | None = None) -> None:
         self.name, self.settings = name, settings
         self.db = Database(settings.database_url.get_secret_value(), settings.pool_size)
         self.redis: Redis = Redis.from_url(
             settings.redis_url.get_secret_value(), socket_timeout=0.5, socket_connect_timeout=0.5
         )
-        self.http = httpx.AsyncClient(limits=httpx.Limits(max_connections=20))
+        self.http = httpx.AsyncClient(transport=transport, limits=httpx.Limits(max_connections=20))
         self.tokens = ServiceTokens(settings, self.http)
         self.limiter = RateLimiter(self.redis)
         self.extra: dict[str, Any] = {}
@@ -71,13 +71,23 @@ class Service:
     topics: list[str] = field(default_factory=list)
     handlers: Mapping[str, Handler] = field(default_factory=dict)
     commands: Mapping[str, Callable[[Resources], Awaitable[None]]] = field(default_factory=dict)
+    # Like commands, but they run until they are told to stop
+    loops: Mapping[str, Callable[[Resources, asyncio.Event], Awaitable[None]]] = field(default_factory=dict)
+
+    # Runs inside the API process, for work that a request starts and nobody waits for
+    beside_api: Callable[[Resources, asyncio.Event], Awaitable[None]] | None = None
 
     def app(self, resources: Resources) -> FastAPI:
         from dtps_kit.web import create_app
 
         @asynccontextmanager
         async def lifespan(_: FastAPI) -> AsyncIterator[None]:
+            stop = asyncio.Event()
+            beside = asyncio.ensure_future(self.beside_api(resources, stop)) if self.beside_api else None
             yield
+            stop.set()
+            if beside:
+                await beside
             await resources.close()
 
         self.configure(resources)
@@ -92,6 +102,7 @@ class Service:
             resources.client("identity-service", resources.settings.identity_url),
             resources.limiter,
             resources.extra.get("session_check"),
+            resources.settings.requests_per_minute,
         )
         return app
 
@@ -123,7 +134,7 @@ class Service:
             )
         elif name == "migrate":
             self.migrate(settings)
-        elif name in {"relay", "consume", *self.commands}:
+        elif name in {"relay", "consume", "background", *self.commands, *self.loops}:
             asyncio.run(self._background(name, settings))
         else:
             sys.exit(f"unknown command {name}")
@@ -139,10 +150,22 @@ class Service:
                 await self.commands[name](resources)
                 return
             start_http_server(8000)
-            if name == "relay":
-                await run_relay(resources.db, KafkaSender(settings.kafka_servers), stop)
-            else:
-                consumer = EventConsumer(settings.kafka_servers, self.name, self.topics, resources.db, self.handlers)
-                await consumer.run(stop)
+            if name != "background":
+                await self._loop(name, resources, stop)
+                return
+            names = ["relay", *(["consume"] if self.topics else []), *self.loops]
+            # If one part fails, the whole process ends and is started again
+            async with asyncio.TaskGroup() as group:
+                for part in names:
+                    group.create_task(self._loop(part, resources, stop))
         finally:
             await resources.close()
+
+    async def _loop(self, name: str, resources: Resources, stop: asyncio.Event) -> None:
+        servers = resources.settings.kafka_servers
+        if name in self.loops:
+            await self.loops[name](resources, stop)
+        elif name == "relay":
+            await run_relay(resources.db, KafkaSender(servers), stop)
+        else:
+            await EventConsumer(servers, self.name, self.topics, resources.db, self.handlers).run(stop)

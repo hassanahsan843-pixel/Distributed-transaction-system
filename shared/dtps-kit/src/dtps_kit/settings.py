@@ -19,6 +19,8 @@ class Settings(BaseSettings):
     database_url: SecretStr
     migration_url: SecretStr | None = None
     pool_size: int = 5
+    # General limit for one user in one service
+    requests_per_minute: int = 300
     kafka_servers: str = "kafka:9092"
     redis_url: SecretStr = SecretStr("redis://redis:6379/0")
     issuer: str = "https://dtps.local"

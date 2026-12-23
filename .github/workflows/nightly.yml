@@ -1,0 +1,19 @@
+name: Nightly
+
+on:
+  schedule: [{ cron: "17 2 * * *" }]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  soak:
+    # Concurrency tests 20 times in a row and 10,000 random operation sequences
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
+      - run: scripts/soak.sh

@@ -77,6 +77,43 @@ class Person:
         return await until(check, seconds)
 
 
+async def employee(http: httpx.AsyncClient, admin: Person, role: str) -> Person:
+    """A new person with one staff role instead of the customer role."""
+    person = await customer(http, admin)
+    path = f"/api/v1/admin/users/{person.id}"
+    version = (await admin.get(path)).headers["etag"]
+    body = {"roles": [role], "reason": "End-to-end test"}
+    changed = await http.put(f"{path}/roles", json=body, headers=admin.headers | {"If-Match": version})
+    assert changed.status_code == 200, changed.text
+    assert (await person.login()).status_code == 200
+    return person
+
+
+async def funded_account(owner: Person, operator: Person, amount: str) -> str:
+    account = str((await owner.open_account())["id"])
+    await owner.wait_for_status(account, "ACTIVE")
+    if amount != "0.00":
+        body = {"account_id": account, "amount": amount, "currency": "USD", "reason": "Opening deposit"}
+        reference = {"external_reference": uuid.uuid4().hex}
+        answer = await operator.post("/api/v1/deposits", body | reference, **{"Idempotency-Key": uuid.uuid4().hex})
+        assert answer.status_code == 202, answer.text
+        await finished(operator, answer.json()["transaction"]["id"])
+    return account
+
+
+def transfer(source: str, target: str, amount: str) -> dict[str, str]:
+    return {"source_account_id": source, "destination_account_id": target, "amount": amount, "currency": "USD"}
+
+
+async def finished(person: Person, transaction: str, seconds: float = 60) -> dict[str, Any]:
+    async def check() -> dict[str, Any] | None:
+        response = await person.get(f"/api/v1/transactions/{transaction}")
+        final = {"COMPLETED", "REVERSED", "REJECTED", "FAILED", "CANCELLED", "EXPIRED"}
+        return response.json() if response.status_code == 200 and response.json()["status"] in final else None
+
+    return await until(check, seconds)
+
+
 async def service_token(audience: str, scope: str) -> dict[str, str]:
     """Phase 3 builds the Notification Service. Until then the tests ask for links in its name."""
     body = {

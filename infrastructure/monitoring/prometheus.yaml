@@ -4,10 +4,10 @@ scrape_configs:
     static_configs:
       - targets:
           - identity:8000
-          - identity-relay:8000
+          - identity-background:8000
           - account:8000
-          - account-relay:8000
-          - account-consumer:8000
+          - account-background:8000
           - ledger:8000
-          - ledger-relay:8000
-          - ledger-consumer:8000
+          - ledger-background:8000
+          - transaction:8000
+          - transaction-background:8000

@@ -36,11 +36,18 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "accounts:manage": frozenset({ADMIN}),
     "accounts:manage-limits": frozenset({ADMIN}),
     "accounts:approve-limits": frozenset({ADMIN}),
+    "transactions:create": frozenset({CUSTOMER}),
+    "transactions:read": frozenset({CUSTOMER, ADMIN, FINANCE, RISK, AUDITOR}),
+    "transactions:cancel": frozenset({CUSTOMER, ADMIN}),
+    "transactions:reverse": frozenset({FINANCE}),
+    "transactions:deposit": frozenset({FINANCE}),
+    "transactions:adjust": frozenset({FINANCE}),
+    "transactions:approve": frozenset({FINANCE}),
     "ledger:read-balance": frozenset({CUSTOMER, ADMIN, FINANCE, RISK, AUDITOR}),
     "ledger:read": frozenset({FINANCE, AUDITOR}),
 }
 # If Redis is down, these may continue without a session check. Everything else asks Identity
-LOW_RISK = frozenset({"self", "accounts:read", "accounts:read-history", "ledger:read-balance"})
+LOW_RISK = frozenset({"self", "accounts:read", "accounts:read-history", "ledger:read-balance", "transactions:read"})
 
 
 @dataclass(frozen=True)
@@ -96,6 +103,7 @@ class Security:
     identity: ServiceClient | None = None
     limiter: RateLimiter | None = None
     local_session_check: Callable[[UUID], Awaitable[bool]] | None = None
+    requests_per_minute: int = 300
     _algorithms: list[str] = field(default_factory=lambda: ["EdDSA"])
 
     async def _claims(self, request: Request, audience: str) -> dict[str, Any]:
@@ -131,7 +139,7 @@ class Security:
         if not await self._session_active(principal, permission):
             raise unauthorized("The session has ended")
         if self.limiter:
-            await self.limiter.check("user", str(principal.user_id), 300, 60)
+            await self.limiter.check("user", str(principal.user_id), self.requests_per_minute, 60)
         return principal
 
     async def _session_active(self, principal: Principal, permission: str) -> bool:

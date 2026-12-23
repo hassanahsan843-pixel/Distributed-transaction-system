@@ -16,6 +16,7 @@ from fastapi.routing import APIRoute
 from identity_service.main import service as identity_service
 from ledger_service.main import service as ledger_service
 from support import ORIGIN, PEM, as_service, running, signed_in
+from transaction_service.main import service as transaction_service
 
 CONTRACTS = Path(__file__).resolve().parents[2] / "shared/api-contracts"
 OPEN = {"public", "refresh-cookie", "client-credentials"}
@@ -24,18 +25,7 @@ SERVICES: dict[str, tuple[Service, dict[str, Any]]] = {
     "identity": (identity_service, {"signing_key": PEM, "allowed_origins": [ORIGIN]}),
     "account": (account_service, {}),
     "ledger": (ledger_service, {}),
-}
-# The contract already describes these routes. Phase 2 builds them
-PLANNED: dict[str, set[tuple[str, str]]] = {
-    "ledger": {
-        ("GET", "/api/v1/ledger/accounts/{account_id}/entries"),
-        ("GET", "/api/v1/ledger/journals/{journal_id}"),
-        ("GET", "/api/v1/ledger/trial-balance"),
-        ("POST", "/internal/v1/holds"),
-        ("POST", "/internal/v1/holds/{transaction_id}/release"),
-        ("POST", "/internal/v1/journals"),
-        ("GET", "/internal/v1/ledger-accounts/{account_id}/statement"),
-    }
+    "transaction": (transaction_service, {}),
 }
 
 
@@ -76,7 +66,7 @@ async def test_routes_match_the_contract_and_refuse_everyone_else(name: str) -> 
     service, settings = SERVICES[name]
     async with running(service, **settings) as app:
         found = declared(service)
-        expected = {k: [v] for k, v in contract(name).items() if k not in PLANNED.get(name, set())}
+        expected = {k: [v] for k, v in contract(name).items()}
         assert found == expected, "each route has exactly the one permission of its contract"
 
         for (method, path), (permission,) in found.items():

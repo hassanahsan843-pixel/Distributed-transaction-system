@@ -13,8 +13,11 @@ x-python: &python
 services:
   postgres:
     image: ${POSTGRES_IMAGE}
+    # Throwaway data does not have to survive a power failure, which saves many disk writes. It must survive a crash of
+    # the server, so `synchronous_commit` stays on: without it, confirmed holds disappeared when a process was killed
+    command: [postgres, -c, fsync=off, -c, full_page_writes=off, -c, max_connections=300]
     environment: { POSTGRES_PASSWORD: local-check-only }
-    mem_limit: 256m
+    mem_limit: 1g
     healthcheck:
       test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
       interval: 2s
@@ -83,7 +86,7 @@ services:
     command:
       - sh
       - -c
-      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit services tests && PYTHONPATH=shared/dtps-kit/src:services/identity-service/src:services/account-service/src:services/ledger-service/src lint-imports --no-cache
+      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/invariant-checker tools/spec-check tools/toolchain-check shared/dtps-kit services tests && PYTHONPATH=shared/dtps-kit/src:services/identity-service/src:services/account-service/src:services/ledger-service/src lint-imports --no-cache
 
   ml:
     <<: *python

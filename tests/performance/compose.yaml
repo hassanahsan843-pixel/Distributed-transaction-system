@@ -1,0 +1,4 @@
+# Only for scripts/benchmark.sh. All load comes from a few users, so the limits for one user are out of the way.
+services:
+  transaction:
+    environment: { DTPS_TRANSFERS_PER_MINUTE: "1000000", DTPS_REQUESTS_PER_MINUTE: "1000000" }

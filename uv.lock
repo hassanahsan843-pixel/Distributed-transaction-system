@@ -15,6 +15,7 @@ members = [
     "dtps-kit",
     "identity-service",
     "ledger-service",
+    "transaction-service",
 ]
 
 [[package]]
@@ -3587,6 +3588,17 @@ sdist = { url = "https://files.pythonhosted.org/packages/68/5d/76f17d96e65e5f163
 wheels = [
     { url = "https://files.pythonhosted.org/packages/62/3b/1be88874b4a3ba59026e1eb28bf3a1e9b56641162e86cbfd38baeb3282d9/tqdm-4.70.2-py3-none-any.whl", hash = "sha256:5420da0446299e28e4ffacbf567e78f76c304202c830ce2d8333284137ec592e", size = 80326, upload-time = "2026-12-15T20:49:39.306Z" },
 ]
+
+[[package]]
+name = "transaction-service"
+version = "0.1.0"
+source = { editable = "services/transaction-service" }
+dependencies = [
+    { name = "dtps-kit" },
+]
+
+[package.metadata]
+requires-dist = [{ name = "dtps-kit", editable = "shared/dtps-kit" }]
 
 [[package]]
 name = "types-jsonschema"

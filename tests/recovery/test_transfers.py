@@ -1,0 +1,81 @@
+"""Transfers while APIs, workers, relays and the database are killed. Run with scripts/e2e.sh recovery."""
+
+import asyncio
+import os
+import random
+import uuid
+from collections import Counter
+
+import httpx
+import pytest
+from e2e.client import (
+    GATEWAY,
+    SECRETS,
+    administrator,
+    customer,
+    employee,
+    finished,
+    funded_account,
+    reset_limits,
+    transfer,
+)
+from invariants import check_ledger, check_transactions
+
+pytestmark = pytest.mark.recovery
+
+
+def database(service: str) -> str:
+    return (SECRETS / f"{service}/dtps_database_url").read_text("utf-8").replace("+psycopg", "")
+
+
+async def test_money_moves_once_while_everything_is_killed() -> None:
+    await reset_limits()
+    async with httpx.AsyncClient(base_url=GATEWAY, timeout=10) as http:
+        admin = await administrator(http)
+        operator = await employee(http, admin, "FINANCE")
+        people = [await customer(http, admin) for _ in range(4)]
+        accounts = [await funded_account(person, operator, "300.00") for person in people]
+        os.write(2, b"KILL NOW\n")  # not captured by pytest
+
+        async def send(number: int) -> tuple[int, str]:
+            """Repeats with the same key until there is an answer, as a client must."""
+            source = number % 4
+            target = random.choice([i for i in range(4) if i != source])
+            body, key = transfer(accounts[source], accounts[target], "9.00"), {"Idempotency-Key": uuid.uuid4().hex}
+            while True:
+                try:
+                    response = await people[source].post("/api/v1/transactions", body, **key)
+                except httpx.TransportError:
+                    await asyncio.sleep(0.5)
+                    continue
+                if response.status_code == 202:
+                    return source, response.json()["id"]
+                assert response.status_code in {429, 503}, response.text
+                await asyncio.sleep(1)
+
+        sent = []
+        for number in range(100):  # over at least 25 seconds
+            sent.append(asyncio.create_task(send(number)))
+            await asyncio.sleep(0.25)
+        accepted = await asyncio.gather(*sent)
+        assert len({transaction for _, transaction in accepted}) == 100
+
+        async def outcome(source: int, transaction: str) -> tuple[str, str | None]:
+            end = await finished(people[source], transaction, 120)
+            return end["status"], end["reason_code"]
+
+        ends = Counter([await outcome(*one) for one in accepted])
+        # Nothing may fail for a technical reason
+        assert set(ends) <= {("COMPLETED", None), ("REJECTED", "INSUFFICIENT_FUNDS")}, ends
+        balances = [
+            float((await p.get(f"/api/v1/accounts/{a}/balance")).json()["posted"])
+            for p, a in zip(people, accounts, strict=True)
+        ]
+        assert sum(balances) == 1200
+    violations = []
+    for _ in range(40):  # compensation can still be running
+        violations = check_ledger(database("ledger")) + check_transactions(database("ledger"), database("transaction"))
+        if not violations:
+            break
+        await asyncio.sleep(1)
+    assert violations == []

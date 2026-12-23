@@ -88,14 +88,17 @@ target-version = "py314"
 select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"]
 
 [tool.ruff.lint.per-file-ignores]
-"**/test_*.py" = ["S101", "S105", "S106", "ASYNC110"]
-"tests/support.py" = ["S106", "S311"]
+"**/test_*.py" = ["S101", "S105", "S106", "S608", "ASYNC110"]
+"tests/support.py" = ["S101", "S106", "S311"]
+"tests/bank.py" = ["S101", "S311", "ASYNC110"]
+"tests/performance/*.py" = ["S101", "S311"]
 "tests/e2e/client.py" = ["S101", "S105"]
+"tests/recovery/*.py" = ["S311"]
 "tools/toolchain-check/*.py" = ["S101"]
 
 [tool.mypy]
 strict = true
-mypy_path = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "tests"]
+mypy_path = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "tools/invariant-checker", "tests"]
 explicit_package_bases = true
 python_version = "3.14"
 
@@ -104,7 +107,7 @@ module = ["numpy.*", "pandas.*", "shap.*", "torch.*", "mlflow.*", "lightgbm.*", 
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-pythonpath = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "tests"]
+pythonpath = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "tools/invariant-checker", "tests"]
 testpaths = ["tools", "tests", "shared", "services"]
 addopts = "--strict-markers --import-mode=importlib"
 asyncio_mode = "auto"
@@ -117,21 +120,26 @@ markers = [
 
 # Architecture rules (C4 section 10.2). Run with `lint-imports`
 [tool.importlinter]
-root_packages = ["dtps_kit", "identity_service", "account_service", "ledger_service"]
+root_packages = ["dtps_kit", "identity_service", "account_service", "ledger_service", "transaction_service"]
 
 [[tool.importlinter.contracts]]
 name = "Services never import each other"
 type = "independence"
-modules = ["identity_service", "account_service", "ledger_service"]
+modules = ["identity_service", "account_service", "ledger_service", "transaction_service"]
 
 [[tool.importlinter.contracts]]
 name = "The kit knows no service"
 type = "forbidden"
 source_modules = ["dtps_kit"]
-forbidden_modules = ["identity_service", "account_service", "ledger_service"]
+forbidden_modules = ["identity_service", "account_service", "ledger_service", "transaction_service"]
 
 [[tool.importlinter.contracts]]
 name = "Layers"
 type = "layers"
 layers = ["main", "(api) : (messaging)", "application", "(crypto)", "(domain)"]
 containers = ["identity_service", "account_service", "ledger_service"]
+
+[[tool.importlinter.contracts]]
+name = "Layers of the Transaction Service"
+type = "layers"
+layers = ["transaction_service.main", "transaction_service.api : transaction_service.messaging", "transaction_service.application", "transaction_service.saga", "transaction_service.store", "transaction_service.domain"]

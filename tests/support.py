@@ -9,7 +9,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import cache
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import httpx
@@ -39,6 +39,14 @@ PEM = (
 @cache
 def keys() -> SigningKeys:
     return SigningKeys(PEM, ISSUER)
+
+
+def plain_url(app: Running, role: Literal["app", "owner"]) -> str:
+    """For tools that open the test database themselves."""
+    settings = app.resources.settings
+    url = settings.database_url if role == "app" else settings.migration_url
+    assert url is not None
+    return url.get_secret_value().replace("+psycopg", "")
 
 
 def bearer(token: str) -> dict[str, str]:
@@ -78,7 +86,9 @@ class Running:
 
 
 @asynccontextmanager
-async def running(service: Service, **settings: Any) -> AsyncIterator[Running]:
+async def running(
+    service: Service, transport: httpx.AsyncBaseTransport | None = None, **settings: Any
+) -> AsyncIterator[Running]:
     short = service.name.removesuffix("-service")
     database = f"test_{short}_{uuid.uuid4().hex[:12]}"
     await asyncio.to_thread(create_service_database, POSTGRES, short, "owner-test", "app-test", database)
@@ -92,16 +102,16 @@ async def running(service: Service, **settings: Any) -> AsyncIterator[Running]:
     configured = service.settings(**values | settings)
     try:
         await asyncio.to_thread(service.migrate, configured)
-        resources = Resources(service.name, configured)
+        resources = Resources(service.name, configured, transport)
         if short != "identity":
             resources.extra["keys"] = keys()
         app = service.app(resources)
         # Defects surface as 500 responses, as they do in production
-        transport = httpx.ASGITransport(app, raise_app_exceptions=False)
+        own = httpx.ASGITransport(app, raise_app_exceptions=False)
         # Each test has its own address, because limits count by address
         address = ".".join(str(random.randint(1, 250)) for _ in range(4))
         async with httpx.AsyncClient(
-            transport=transport, base_url="https://test", headers={"X-Client-IP": address}
+            transport=own, base_url="https://test", headers={"X-Client-IP": address}
         ) as client:
             yield Running(client, resources, app, service.handlers)
         await resources.close()

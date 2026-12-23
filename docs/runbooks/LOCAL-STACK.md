@@ -50,4 +50,4 @@ docker compose --profile core --profile obs down -v   # deletes all data and sec
 | Services need minutes to become healthy | The computer is overloaded. Stop other containers |
 | `Cannot allocate memory` in tests or type checks | Docker has no free memory left |
 | `503 PROFILE_NOT_READY` right after email verification | Normal for a moment: the Account Service has not received the user yet |
-| An account stays `PENDING_ACTIVATION` | Look at `docker compose logs account-relay ledger-consumer ledger-relay account-consumer` |
+| An account stays `PENDING_ACTIVATION` | Look at `docker compose logs account-background ledger-background` |

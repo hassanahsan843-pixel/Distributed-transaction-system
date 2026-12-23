@@ -18,6 +18,7 @@ COPY shared/dtps-kit/pyproject.toml shared/dtps-kit/
 COPY services/identity-service/pyproject.toml services/identity-service/
 COPY services/account-service/pyproject.toml services/account-service/
 COPY services/ledger-service/pyproject.toml services/ledger-service/
+COPY services/transaction-service/pyproject.toml services/transaction-service/
 
 FROM base AS dev
 RUN uv sync --locked --no-cache --all-packages --no-install-workspace

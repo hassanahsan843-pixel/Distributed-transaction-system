@@ -463,6 +463,13 @@ CREATE TABLE account_refs (
     currency   char(3) NOT NULL,
     version    bigint  NOT NULL
 );
+CREATE INDEX account_refs_owner_idx ON account_refs (owner_id);
+
+GRANT SELECT, INSERT, UPDATE ON transactions, saga_instances, limit_usage, limit_reservations,
+    approval_requests, account_refs, idempotency_keys TO transaction_app;
+GRANT SELECT ON transaction_transitions TO transaction_app;
+GRANT SELECT, INSERT ON transaction_status_history TO transaction_app;
+GRANT SELECT, INSERT, UPDATE, DELETE ON outbox_events, inbox_events TO transaction_app;
 
 CREATE SCHEMA recon_v1;
 CREATE VIEW recon_v1.transactions AS
@@ -1255,6 +1262,8 @@ The check and the change are one statement, so two transfers of 80 from a balanc
 - `CAPTURED`: return `ALREADY_CAPTURED` with the journal ID. The saga then continues as posted.
 - **No hold exists:** insert a hold already in status `RELEASED`. If a delayed "place hold" request arrives later, it meets this record and gets `HOLD_CLOSED`. Without this, a slow network packet could reserve a customer's money forever.
 
+**Giving up a debit from a system account.** Deposits and some adjustments have no hold, so a delayed posting command could still arrive after the transaction was refused. Releasing such a transaction inserts the same `RELEASED` record, and posting refuses when it finds one. Both take a transaction-level advisory lock on the transaction ID first, so exactly one of them wins.
+
 **Expire holds.** A job selects due `ACTIVE` holds with `FOR UPDATE SKIP LOCKED` and releases them as `EXPIRED`. Normal holds last 15 minutes, review holds 26 hours, longer than the 24-hour review window. Only this job expires holds: posting accepts any hold still `ACTIVE`, so there is no dependency on clocks.
 
 ### 6.5 Ledger posting
@@ -1310,6 +1319,10 @@ COMMIT      -- deferred triggers verify the journal here
 For an approved transfer the status is `RISK_CHECK` during `RISK`, and `PROCESSING` from the start of `RESERVE`. For a review the status stays `RISK_CHECK` until the hold is active.
 
 `ALREADY_CAPTURED` cannot occur if the rules hold, because compensation starts only after a definite refusal or before posting was attempted. It is still handled, never ignored.
+
+A worker also runs inside the API process, so an accepted transfer starts at once. The `saga` command adds workers that scale separately. Until the Risk Service exists (Phase 4), the `RISK` step records `risk_mode = SKIPPED`.
+
+A recipient sees a transfer only when it is `POSTED`, `COMPLETED` or `REVERSED`. Refused attempts of the sender stay private.
 
 **Worker loop**
 

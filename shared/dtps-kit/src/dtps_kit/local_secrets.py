@@ -14,7 +14,7 @@ from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 
 SERVICE_USER = 10001
-DATABASES = ("identity", "account", "ledger")
+DATABASES = ("identity", "account", "ledger", "transaction")
 CLIENTS = ("account", "ledger", "transaction", "risk", "reconciliation", "notification", "reporting")
 
 

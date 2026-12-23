@@ -1,6 +1,7 @@
 """Accounts become ACTIVE although relays and consumers are killed meanwhile. Run with scripts/e2e.sh."""
 
 import asyncio
+import os
 
 import httpx
 import psycopg
@@ -21,6 +22,7 @@ async def test_every_account_activates_once() -> None:
         admin = await administrator(http)
         people = [await customer(http, admin) for _ in range(4)]
         opened: list[str] = []
+        os.write(2, b"KILL NOW\n")  # not captured by pytest
         for _ in range(8):  # over about 20 seconds, while scripts/e2e.sh kills processes
             for person in people:
                 opened.append((await person.open_account())["id"])
