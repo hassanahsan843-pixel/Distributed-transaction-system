@@ -1,0 +1,151 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/ledger.journal_posted/v1.json",
+  "title": "ledger.journal_posted",
+  "description": "A balanced journal was committed.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "ledger.journal_posted"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "ledger-service"
+    },
+    "aggregate_type": {
+      "const": "journal"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "journal_id",
+        "transaction_id",
+        "journal_type",
+        "currency",
+        "reverses_journal_id",
+        "posted_at",
+        "entries"
+      ],
+      "properties": {
+        "journal_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/JournalId"
+        },
+        "transaction_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/TransactionId"
+        },
+        "journal_type": {
+          "type": "string",
+          "enum": [
+            "TRANSFER",
+            "DEPOSIT",
+            "REVERSAL",
+            "ADJUSTMENT"
+          ]
+        },
+        "currency": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Currency"
+        },
+        "reverses_journal_id": {
+          "anyOf": [
+            {
+              "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/JournalId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "posted_at": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Timestamp"
+        },
+        "entries": {
+          "type": "array",
+          "minItems": 2,
+          "items": {
+            "type": "object",
+            "required": [
+              "line_no",
+              "account_id",
+              "side",
+              "amount",
+              "balance_after"
+            ],
+            "properties": {
+              "line_no": {
+                "type": "integer",
+                "minimum": 1
+              },
+              "account_id": {
+                "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/AccountId"
+              },
+              "side": {
+                "type": "string",
+                "enum": [
+                  "DEBIT",
+                  "CREDIT"
+                ]
+              },
+              "amount": {
+                "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Money"
+              },
+              "balance_after": {
+                "anyOf": [
+                  {
+                    "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Money"
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              }
+            }
+          }
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "ledger.journal_posted",
+      "version": 1,
+      "aggregate_type": "journal",
+      "aggregate_id": "jrn_dddddddddddddddddddddddddddddddd",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "ledger-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "journal_id": "jrn_dddddddddddddddddddddddddddddddd",
+        "transaction_id": "txn_cccccccccccccccccccccccccccccccc",
+        "journal_type": "TRANSFER",
+        "currency": "USD",
+        "reverses_journal_id": null,
+        "posted_at": "2026-12-23T10:00:00.000000Z",
+        "entries": [
+          {
+            "line_no": 1,
+            "account_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+            "side": "DEBIT",
+            "amount": "100.00",
+            "balance_after": "900.00"
+          },
+          {
+            "line_no": 2,
+            "account_id": "acc_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+            "side": "CREDIT",
+            "amount": "100.00",
+            "balance_after": "100.00"
+          }
+        ]
+      }
+    }
+  ]
+}

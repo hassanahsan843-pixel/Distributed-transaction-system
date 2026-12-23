@@ -1,0 +1,5 @@
+*
+!pyproject.toml
+!uv.lock
+!.python-version
+!shared/dtps-kit/pyproject.toml

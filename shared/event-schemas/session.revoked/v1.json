@@ -1,0 +1,71 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/session.revoked/v1.json",
+  "title": "session.revoked",
+  "description": "A session ended.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "session.revoked"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "identity-service"
+    },
+    "aggregate_type": {
+      "const": "session"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "session_id",
+        "user_id",
+        "reason"
+      ],
+      "properties": {
+        "session_id": {
+          "type": "string",
+          "format": "uuid"
+        },
+        "user_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        },
+        "reason": {
+          "type": "string",
+          "enum": [
+            "LOGOUT",
+            "LOGOUT_ALL",
+            "PASSWORD_RESET",
+            "USER_SUSPENDED",
+            "REFRESH_REUSE"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "session.revoked",
+      "version": 1,
+      "aggregate_type": "session",
+      "aggregate_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "identity-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "session_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d11",
+        "user_id": "usr_11111111111111111111111111111111",
+        "reason": "LOGOUT"
+      }
+    }
+  ]
+}

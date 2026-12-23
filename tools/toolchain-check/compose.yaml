@@ -1,0 +1,116 @@
+# Starts the planned infrastructure and proves that the pinned versions work together.
+# No host ports are used, so it can run beside other projects.
+# Usage: see tools/toolchain-check/README.md
+name: dtps-toolchain-check
+
+x-python: &python
+  volumes: ["../..:/workspace"]
+  environment:
+    HYPOTHESIS_STORAGE_DIRECTORY: /tmp/hypothesis
+    MYPY_CACHE_DIR: /tmp/mypy
+    RUFF_CACHE_DIR: /tmp/ruff
+
+services:
+  postgres:
+    image: ${POSTGRES_IMAGE}
+    environment: { POSTGRES_PASSWORD: local-check-only }
+    mem_limit: 256m
+    healthcheck:
+      test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres]
+      interval: 2s
+      retries: 30
+
+  kafka:
+    image: ${KAFKA_IMAGE}
+    mem_limit: 768m
+    environment:
+      KAFKA_HEAP_OPTS: -Xms256m -Xmx384m
+      KAFKA_NODE_ID: 1
+      KAFKA_PROCESS_ROLES: broker,controller
+      KAFKA_LISTENERS: PLAINTEXT://:9092,CONTROLLER://:9093
+      KAFKA_ADVERTISED_LISTENERS: PLAINTEXT://kafka:9092
+      KAFKA_CONTROLLER_LISTENER_NAMES: CONTROLLER
+      KAFKA_LISTENER_SECURITY_PROTOCOL_MAP: CONTROLLER:PLAINTEXT,PLAINTEXT:PLAINTEXT
+      KAFKA_CONTROLLER_QUORUM_VOTERS: 1@kafka:9093
+      KAFKA_OFFSETS_TOPIC_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_REPLICATION_FACTOR: 1
+      KAFKA_TRANSACTION_STATE_LOG_MIN_ISR: 1
+      KAFKA_AUTO_CREATE_TOPICS_ENABLE: "false"
+
+  redis:
+    image: ${REDIS_IMAGE}
+    mem_limit: 64m
+
+  objects:
+    image: ${OBJECT_STORAGE_IMAGE}
+    command: [server, -dir=/tmp, -s3, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=64]
+    environment: { AWS_ACCESS_KEY_ID: check, AWS_SECRET_ACCESS_KEY: local-check-only }
+    mem_limit: 256m
+
+  mail:
+    image: ${MAIL_IMAGE}
+    mem_limit: 64m
+
+  toxiproxy:
+    image: ${TOXIPROXY_IMAGE}
+    mem_limit: 64m
+
+  check:
+    <<: *python
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/dev.Dockerfile
+      target: dev
+      args: { PYTHON_IMAGE: "${PYTHON_IMAGE}", UV_IMAGE: "${UV_IMAGE}" }
+    image: dtps-dev:local
+    mem_limit: 1g
+    environment:
+      DTPS_TEST_POSTGRES_URL: postgresql://postgres:local-check-only@postgres:5432/postgres
+      HYPOTHESIS_STORAGE_DIRECTORY: /tmp/hypothesis
+    command: [pytest, -p, "no:cacheprovider", tools/toolchain-check/test_platform.py, tools/spec-check, shared]
+    depends_on:
+      postgres: { condition: service_healthy }
+      kafka: { condition: service_started }
+      redis: { condition: service_started }
+      objects: { condition: service_started }
+      mail: { condition: service_started }
+      toxiproxy: { condition: service_started }
+
+  lint:
+    <<: *python
+    image: dtps-dev:local
+    mem_limit: 1g
+    command:
+      - sh
+      - -c
+      - ruff check --no-cache . && ruff format --no-cache --check . && mypy --cache-dir /tmp/mypy tools/spec-check tools/toolchain-check shared/dtps-kit
+
+  ml:
+    <<: *python
+    profiles: [ml]
+    build:
+      context: ../..
+      dockerfile: infrastructure/docker/dev.Dockerfile
+      target: ml
+      args: { PYTHON_IMAGE: "${PYTHON_IMAGE}", UV_IMAGE: "${UV_IMAGE}" }
+    image: dtps-ml:local
+    mem_limit: 2g
+    command: [pytest, -p, "no:cacheprovider", tools/toolchain-check/test_ml.py]
+
+  web:
+    image: ${NODE_IMAGE}
+    mem_limit: 2g
+    working_dir: /workspace/tools/toolchain-check/web
+    environment: { CI: "true" }
+    volumes:
+      - ../..:/workspace
+      - web-modules:/workspace/tools/toolchain-check/web/node_modules
+      - pnpm-store:/pnpm-store
+    command:
+      - sh
+      - -c
+      - npm install --global --silent pnpm@12.30.1 && pnpm install --frozen-lockfile --store-dir /pnpm-store && pnpm run check
+
+volumes:
+  web-modules:
+  pnpm-store:

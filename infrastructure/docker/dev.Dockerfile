@@ -1,0 +1,23 @@
+# Development and CI tooling image. Not a service image.
+ARG PYTHON_IMAGE
+ARG UV_IMAGE
+FROM ${UV_IMAGE} AS uv
+
+FROM ${PYTHON_IMAGE} AS base
+COPY --from=uv /uv /usr/local/bin/uv
+# LightGBM needs the OpenMP runtime
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 git \
+    && rm -rf /var/lib/apt/lists/*
+RUN useradd --uid 10001 --create-home dev && mkdir /opt/venv && chown dev /opt/venv
+ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never \
+    PATH=/opt/venv/bin:$PATH PYTHONDONTWRITEBYTECODE=1 PYTHONUNBUFFERED=1
+WORKDIR /workspace
+USER dev
+COPY pyproject.toml uv.lock .python-version ./
+COPY shared/dtps-kit/pyproject.toml shared/dtps-kit/
+
+FROM base AS dev
+RUN uv sync --locked --no-cache --no-install-workspace
+
+FROM base AS ml
+RUN uv sync --locked --no-cache --no-install-workspace --group ml

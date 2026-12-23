@@ -1,0 +1,58 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/ledger.account_opened/v1.json",
+  "title": "ledger.account_opened",
+  "description": "A ledger account with zero balance exists.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "ledger.account_opened"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "ledger-service"
+    },
+    "aggregate_type": {
+      "const": "ledger_account"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "account_id",
+        "currency"
+      ],
+      "properties": {
+        "account_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/AccountId"
+        },
+        "currency": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Currency"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "ledger.account_opened",
+      "version": 1,
+      "aggregate_type": "ledger_account",
+      "aggregate_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "ledger-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "account_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "currency": "USD"
+      }
+    }
+  ]
+}

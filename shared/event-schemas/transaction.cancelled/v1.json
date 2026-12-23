@@ -1,0 +1,156 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/transaction.cancelled/v1.json",
+  "title": "transaction.cancelled",
+  "description": "The transaction was cancelled before processing.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "transaction.cancelled"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "transaction-service"
+    },
+    "aggregate_type": {
+      "const": "transaction"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "transaction_id",
+        "type",
+        "status",
+        "source_account_id",
+        "destination_account_id",
+        "source_owner_id",
+        "destination_owner_id",
+        "amount",
+        "currency",
+        "journal_id",
+        "reason_code",
+        "reverses_transaction_id",
+        "created_at"
+      ],
+      "properties": {
+        "transaction_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/TransactionId"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "TRANSFER",
+            "DEPOSIT",
+            "REVERSAL",
+            "ADJUSTMENT"
+          ]
+        },
+        "status": {
+          "const": "CANCELLED"
+        },
+        "source_account_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/AccountId"
+        },
+        "destination_account_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/AccountId"
+        },
+        "source_owner_id": {
+          "anyOf": [
+            {
+              "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "destination_owner_id": {
+          "anyOf": [
+            {
+              "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "amount": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Money"
+        },
+        "currency": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Currency"
+        },
+        "journal_id": {
+          "type": "null"
+        },
+        "reason_code": {
+          "type": "string",
+          "enum": [
+            "INSUFFICIENT_FUNDS",
+            "ACCOUNT_NOT_ACTIVE",
+            "DESTINATION_UNAVAILABLE",
+            "CURRENCY_MISMATCH",
+            "LIMIT_EXCEEDED",
+            "RISK_REJECTED",
+            "REVIEW_REJECTED",
+            "DEPENDENCY_UNAVAILABLE",
+            "HOLD_EXPIRED",
+            "LEDGER_REJECTED",
+            "NOT_STARTED_IN_TIME",
+            "REVIEW_TIMEOUT",
+            "CANCELLED_BY_CUSTOMER",
+            "CANCELLED_BY_ADMIN"
+          ]
+        },
+        "reverses_transaction_id": {
+          "anyOf": [
+            {
+              "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/TransactionId"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "created_at": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Timestamp"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "transaction.cancelled",
+      "version": 1,
+      "aggregate_type": "transaction",
+      "aggregate_id": "txn_cccccccccccccccccccccccccccccccc",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "transaction-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "transaction_id": "txn_cccccccccccccccccccccccccccccccc",
+        "type": "TRANSFER",
+        "status": "CANCELLED",
+        "source_account_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "destination_account_id": "acc_bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb",
+        "source_owner_id": "usr_11111111111111111111111111111111",
+        "destination_owner_id": "usr_22222222222222222222222222222222",
+        "amount": "100.00",
+        "currency": "USD",
+        "journal_id": null,
+        "reason_code": "CANCELLED_BY_CUSTOMER",
+        "reverses_transaction_id": null,
+        "created_at": "2026-12-23T10:00:00.000000Z"
+      }
+    }
+  ]
+}

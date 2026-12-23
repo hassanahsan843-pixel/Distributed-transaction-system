@@ -1,0 +1,89 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/ledger.balance_changed/v1.json",
+  "title": "ledger.balance_changed",
+  "description": "The balance of a customer account changed. aggregate_version is the balance version.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "ledger.balance_changed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "ledger-service"
+    },
+    "aggregate_type": {
+      "const": "ledger_account"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "account_id",
+        "transaction_id",
+        "cause",
+        "currency",
+        "posted",
+        "held",
+        "available"
+      ],
+      "properties": {
+        "account_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/AccountId"
+        },
+        "transaction_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/TransactionId"
+        },
+        "cause": {
+          "type": "string",
+          "enum": [
+            "POSTING",
+            "HOLD_PLACED",
+            "HOLD_RELEASED",
+            "HOLD_EXPIRED"
+          ]
+        },
+        "currency": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Currency"
+        },
+        "posted": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Money"
+        },
+        "held": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Money"
+        },
+        "available": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Money"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "ledger.balance_changed",
+      "version": 1,
+      "aggregate_type": "ledger_account",
+      "aggregate_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "ledger-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "account_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "transaction_id": "txn_cccccccccccccccccccccccccccccccc",
+        "cause": "POSTING",
+        "currency": "USD",
+        "posted": "900.00",
+        "held": "0.00",
+        "available": "900.00"
+      }
+    }
+  ]
+}

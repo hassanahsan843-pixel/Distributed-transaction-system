@@ -1,0 +1,102 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/account.status_changed/v1.json",
+  "title": "account.status_changed",
+  "description": "The account was suspended, reactivated or closed.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "account.status_changed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "account-service"
+    },
+    "aggregate_type": {
+      "const": "account"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "account_id",
+        "owner_id",
+        "type",
+        "currency",
+        "status",
+        "limits",
+        "created_at",
+        "reason"
+      ],
+      "properties": {
+        "account_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/AccountId"
+        },
+        "owner_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        },
+        "type": {
+          "type": "string",
+          "enum": [
+            "CHECKING",
+            "SAVINGS",
+            "BUSINESS"
+          ]
+        },
+        "currency": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Currency"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "PENDING_ACTIVATION",
+            "SUSPENDED",
+            "CLOSED"
+          ]
+        },
+        "limits": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Limits"
+        },
+        "created_at": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Timestamp"
+        },
+        "reason": {
+          "type": "string"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "account.status_changed",
+      "version": 1,
+      "aggregate_type": "account",
+      "aggregate_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "account-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "account_id": "acc_aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "owner_id": "usr_11111111111111111111111111111111",
+        "type": "CHECKING",
+        "currency": "USD",
+        "status": "ACTIVE",
+        "limits": {
+          "per_transfer_limit": "10000.00",
+          "daily_limit": "25000.00"
+        },
+        "created_at": "2026-12-23T10:00:00.000000Z",
+        "reason": "Customer request"
+      }
+    }
+  ]
+}

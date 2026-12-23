@@ -1,0 +1,13 @@
+[project]
+name = "dtps-kit"
+version = "0.1.0"
+description = "Technical building blocks shared by all DTPS services. Contains no business rules."
+requires-python = "==3.14.*"
+dependencies = [
+    "fastapi", "pydantic", "pydantic-settings", "uvicorn", "sqlalchemy[asyncio]", "psycopg[binary,pool]",
+    "redis", "confluent-kafka", "httpx", "pyjwt[crypto]", "jsonschema[format]", "referencing", "prometheus-client",
+]
+
+[build-system]
+requires = ["hatchling>=1.27,<2"]
+build-backend = "hatchling.build"

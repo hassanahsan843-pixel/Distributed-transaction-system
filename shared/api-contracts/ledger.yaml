@@ -1,0 +1,694 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Ledger Service
+  version: 1.0.0
+  description: Authoritative journal, holds and balances. Internal commands are idempotent by transaction
+    ID.
+servers:
+- url: /
+paths:
+  /api/v1/accounts/{account_id}/balance:
+    get:
+      operationId: getBalance
+      summary: Current balance
+      x-permission: ledger:read-balance
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Balance
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Balance'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ledger/accounts/{account_id}/entries:
+    get:
+      operationId: listEntries
+      summary: Entries of an account
+      x-permission: ledger:read
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - name: posted_from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: posted_to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Entry'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ledger/journals/{journal_id}:
+    get:
+      operationId: getJournal
+      summary: Journal with all entries
+      x-permission: ledger:read
+      security:
+      - userToken: []
+      parameters:
+      - name: journal_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/JournalId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Journal
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Journal'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ledger/trial-balance:
+    get:
+      operationId: getTrialBalance
+      summary: Total debits and credits
+      x-permission: ledger:read
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Trial balance
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - as_of
+                - totals
+                properties:
+                  as_of:
+                    type: string
+                    format: date-time
+                  totals:
+                    type: array
+                    items:
+                      type: object
+                      additionalProperties: false
+                      required:
+                      - currency
+                      - debits
+                      - credits
+                      - balanced
+                      properties:
+                        currency:
+                          $ref: ./common.yaml#/components/schemas/Currency
+                        debits:
+                          type: string
+                        credits:
+                          type: string
+                        balanced:
+                          type: boolean
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/holds:
+    post:
+      operationId: placeHold
+      summary: Reserve funds
+      description: '`COMMAND_CONFLICT`: the transaction ID was used with other terms.'
+      x-permission: ledger:hold
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - transaction_id
+              - transaction_type
+              - account_id
+              - amount
+              - currency
+              - ttl_seconds
+              properties:
+                transaction_id:
+                  $ref: ./common.yaml#/components/schemas/TransactionId
+                transaction_type:
+                  type: string
+                  enum:
+                  - TRANSFER
+                  - DEPOSIT
+                  - REVERSAL
+                  - ADJUSTMENT
+                account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                ttl_seconds:
+                  type: integer
+                  minimum: 60
+                  maximum: 93600
+      responses:
+        '200':
+          description: Definite answer
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - result
+                - replayed
+                properties:
+                  result:
+                    type: string
+                    enum:
+                    - ACTIVE
+                    - INSUFFICIENT_FUNDS
+                    - ACCOUNT_NOT_ACTIVE
+                    - HOLD_CLOSED
+                    - COMMAND_CONFLICT
+                  replayed:
+                    type: boolean
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/holds/{transaction_id}/release:
+    post:
+      operationId: releaseHold
+      summary: Release reserved funds
+      description: 'Safe to call before the hold exists: it then blocks a late hold with the same transaction
+        ID.'
+      x-permission: ledger:hold
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - account_id
+              - amount
+              - currency
+              properties:
+                account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+      responses:
+        '200':
+          description: Definite answer
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - result
+                - journal_id
+                properties:
+                  result:
+                    type: string
+                    enum:
+                    - RELEASED
+                    - ALREADY_CAPTURED
+                  journal_id:
+                    anyOf:
+                    - $ref: ./common.yaml#/components/schemas/JournalId
+                    - type: 'null'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/journals:
+    post:
+      operationId: postJournal
+      summary: Post to the ledger
+      x-permission: ledger:post
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - transaction_id
+              - journal_type
+              - debit_account_id
+              - credit_account_id
+              - amount
+              - currency
+              - reverses_journal_id
+              - correlation_id
+              - description
+              properties:
+                transaction_id:
+                  $ref: ./common.yaml#/components/schemas/TransactionId
+                journal_type:
+                  type: string
+                  enum:
+                  - TRANSFER
+                  - DEPOSIT
+                  - REVERSAL
+                  - ADJUSTMENT
+                debit_account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                credit_account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                reverses_journal_id:
+                  anyOf:
+                  - $ref: ./common.yaml#/components/schemas/JournalId
+                  - type: 'null'
+                correlation_id:
+                  type: string
+                  format: uuid
+                description:
+                  type:
+                  - string
+                  - 'null'
+                  minLength: 0
+                  maxLength: 140
+      responses:
+        '200':
+          description: Definite answer
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - result
+                - journal_id
+                - posted_at
+                - replayed
+                properties:
+                  result:
+                    type: string
+                    enum:
+                    - POSTED
+                    - HOLD_NOT_ACTIVE
+                    - INSUFFICIENT_FUNDS
+                    - ACCOUNT_NOT_ACTIVE
+                    - DESTINATION_UNAVAILABLE
+                    - COMMAND_CONFLICT
+                  journal_id:
+                    anyOf:
+                    - $ref: ./common.yaml#/components/schemas/JournalId
+                    - type: 'null'
+                  posted_at:
+                    type:
+                    - string
+                    - 'null'
+                    format: date-time
+                  replayed:
+                    type: boolean
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/ledger-accounts/{account_id}/close:
+    post:
+      operationId: closeLedgerAccount
+      summary: Close if the balance is zero
+      x-permission: ledger:close-account
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Definite answer
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - result
+                properties:
+                  result:
+                    type: string
+                    enum:
+                    - CLOSED
+                    - BALANCE_NOT_ZERO
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/ledger-accounts/{account_id}/statement:
+    get:
+      operationId: getStatementData
+      summary: Entries and balances for a period
+      x-permission: ledger:read-statement
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - name: posted_from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: posted_to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Statement data
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - account_id
+                - currency
+                - opening_balance
+                - closing_balance
+                - entries
+                - next_cursor
+                properties:
+                  account_id:
+                    $ref: ./common.yaml#/components/schemas/AccountId
+                  currency:
+                    $ref: ./common.yaml#/components/schemas/Currency
+                  opening_balance:
+                    $ref: ./common.yaml#/components/schemas/Money
+                  closing_balance:
+                    $ref: ./common.yaml#/components/schemas/Money
+                  entries:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Entry'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+    serviceToken:
+      $ref: ./common.yaml#/components/securitySchemes/serviceToken
+    refreshCookie:
+      $ref: ./common.yaml#/components/securitySchemes/refreshCookie
+  schemas:
+    Balance:
+      type: object
+      additionalProperties: false
+      required:
+      - account_id
+      - currency
+      - posted
+      - held
+      - available
+      - version
+      - as_of
+      properties:
+        account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        posted:
+          $ref: ./common.yaml#/components/schemas/Money
+        held:
+          $ref: ./common.yaml#/components/schemas/Money
+        available:
+          $ref: ./common.yaml#/components/schemas/Money
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        as_of:
+          type: string
+          format: date-time
+    Entry:
+      type: object
+      additionalProperties: false
+      required:
+      - journal_id
+      - transaction_id
+      - line_no
+      - account_id
+      - side
+      - amount
+      - currency
+      - balance_after
+      - posted_at
+      properties:
+        journal_id:
+          $ref: ./common.yaml#/components/schemas/JournalId
+        transaction_id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        line_no:
+          type: integer
+          minimum: 1
+        account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        side:
+          type: string
+          enum:
+          - DEBIT
+          - CREDIT
+        amount:
+          $ref: ./common.yaml#/components/schemas/Money
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        balance_after:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/Money
+          - type: 'null'
+        posted_at:
+          type: string
+          format: date-time
+    Journal:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - transaction_id
+      - type
+      - currency
+      - reverses_journal_id
+      - description
+      - posted_at
+      - entries
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/JournalId
+        transaction_id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        type:
+          type: string
+          enum:
+          - TRANSFER
+          - DEPOSIT
+          - REVERSAL
+          - ADJUSTMENT
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        reverses_journal_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/JournalId
+          - type: 'null'
+        description:
+          type:
+          - string
+          - 'null'
+        posted_at:
+          type: string
+          format: date-time
+        entries:
+          type: array
+          minItems: 2
+          items:
+            $ref: '#/components/schemas/Entry'

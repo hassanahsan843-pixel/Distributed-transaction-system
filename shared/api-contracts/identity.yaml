@@ -1,0 +1,969 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Identity Service
+  version: 1.0.0
+  description: Users, sessions, tokens and roles.
+servers:
+- url: /
+paths:
+  /api/v1/users:
+    post:
+      operationId: registerUser
+      summary: Register
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - email
+              - full_name
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                full_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+                password:
+                  type: string
+                  minLength: 12
+                  maxLength: 128
+      responses:
+        '202':
+          description: Accepted. The answer is the same for a new and an existing email address
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/users/me:
+    get:
+      operationId: getMe
+      summary: Own profile
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Profile
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            ETag:
+              $ref: ./common.yaml#/components/headers/ETag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+    patch:
+      operationId: updateMe
+      summary: Change own profile
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IfMatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - full_name
+              properties:
+                full_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 120
+      responses:
+        '200':
+          description: Profile
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            ETag:
+              $ref: ./common.yaml#/components/headers/ETag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/verify-email:
+    post:
+      operationId: verifyEmail
+      summary: Verify email address
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - token
+              properties:
+                token:
+                  type: string
+                  minLength: 32
+                  maxLength: 256
+      responses:
+        '204':
+          description: Verified
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/resend-verification:
+    post:
+      operationId: resendVerification
+      summary: Send a new verification link
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+      responses:
+        '202':
+          description: Accepted, whether or not the address exists
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/login:
+    post:
+      operationId: login
+      summary: Log in
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - email
+              - password
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+                password:
+                  type: string
+                  minLength: 1
+                  maxLength: 128
+      responses:
+        '200':
+          description: Access token. The refresh token is set as a cookie
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/refresh:
+    post:
+      operationId: refresh
+      summary: Renew tokens
+      description: 409 means the token was rotated moments ago by another tab; try again.
+      x-permission: refresh-cookie
+      security:
+      - refreshCookie: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: New access token; the cookie is rotated
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/logout:
+    post:
+      operationId: logout
+      summary: End this session
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '204':
+          description: Ended
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/logout-all:
+    post:
+      operationId: logoutAll
+      summary: End all sessions
+      x-permission: self
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '204':
+          description: Ended
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/password-reset:
+    post:
+      operationId: requestPasswordReset
+      summary: Request a reset link
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - email
+              properties:
+                email:
+                  type: string
+                  format: email
+                  maxLength: 254
+      responses:
+        '202':
+          description: Accepted, whether or not the address exists
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/auth/password-reset/confirm:
+    post:
+      operationId: confirmPasswordReset
+      summary: Set a new password
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - token
+              - new_password
+              properties:
+                token:
+                  type: string
+                  minLength: 32
+                  maxLength: 256
+                new_password:
+                  type: string
+                  minLength: 12
+                  maxLength: 128
+      responses:
+        '204':
+          description: Changed; all sessions are ended
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/users:
+    get:
+      operationId: listUsers
+      summary: Search users
+      x-permission: users:read
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/UserStatus'
+      - name: email
+        in: query
+        required: false
+        schema:
+          type: string
+          minLength: 1
+          maxLength: 254
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/User'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/users/{user_id}:
+    get:
+      operationId: getUser
+      summary: User detail
+      x-permission: users:read
+      security:
+      - userToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: User
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            ETag:
+              $ref: ./common.yaml#/components/headers/ETag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/users/{user_id}/suspend:
+    post:
+      operationId: suspendUser
+      summary: Suspend a user
+      x-permission: users:manage
+      security:
+      - userToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: User
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/users/{user_id}/reactivate:
+    post:
+      operationId: reactivateUser
+      summary: Reactivate a user
+      x-permission: users:manage
+      security:
+      - userToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: User
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/users/{user_id}/roles:
+    put:
+      operationId: setUserRoles
+      summary: Replace the roles of a user
+      description: Changing your own roles is refused with 403.
+      x-permission: users:manage
+      security:
+      - userToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IfMatch
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - roles
+              - reason
+              properties:
+                roles:
+                  type: array
+                  uniqueItems: true
+                  minItems: 1
+                  items:
+                    $ref: ./common.yaml#/components/schemas/Role
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          description: User
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            ETag:
+              $ref: ./common.yaml#/components/headers/ETag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/User'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/service-token:
+    post:
+      operationId: issueServiceToken
+      summary: Token for a service
+      x-permission: client-credentials
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - client_id
+              - client_secret
+              - audience
+              - scopes
+              properties:
+                client_id:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                client_secret:
+                  type: string
+                  minLength: 16
+                  maxLength: 256
+                audience:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                scopes:
+                  type: array
+                  minItems: 1
+                  uniqueItems: true
+                  items:
+                    type: string
+                    minLength: 1
+                    maxLength: 64
+      responses:
+        '200':
+          description: Token
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AccessToken'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/sessions/{session_id}:
+    get:
+      operationId: getSessionState
+      summary: Check a session
+      x-permission: identity:session
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - name: session_id
+        in: path
+        required: true
+        schema:
+          type: string
+          format: uuid
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: State
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - active
+                properties:
+                  active:
+                    type: boolean
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/users/{user_id}/contact:
+    get:
+      operationId: getUserContact
+      summary: Contact address for sending a message
+      x-permission: identity:contact
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Contact
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - email
+                - full_name
+                properties:
+                  email:
+                    type: string
+                    format: email
+                    maxLength: 254
+                  full_name:
+                    type: string
+                    minLength: 1
+                    maxLength: 120
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/users/{user_id}/action-tokens:
+    post:
+      operationId: createActionToken
+      summary: Create a single-use link token
+      x-permission: identity:action-token
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - name: user_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - purpose
+              properties:
+                purpose:
+                  type: string
+                  enum:
+                  - VERIFY_EMAIL
+                  - RESET_PASSWORD
+      responses:
+        '201':
+          description: Token. It is returned once and replaces any earlier one
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - token
+                - expires_at
+                properties:
+                  token:
+                    type: string
+                    minLength: 32
+                    maxLength: 256
+                  expires_at:
+                    type: string
+                    format: date-time
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /.well-known/jwks.json:
+    get:
+      operationId: getJwks
+      summary: Public signing keys
+      x-permission: public
+      security: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Key set
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - keys
+                properties:
+                  keys:
+                    type: array
+                    items:
+                      type: object
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+    serviceToken:
+      $ref: ./common.yaml#/components/securitySchemes/serviceToken
+    refreshCookie:
+      $ref: ./common.yaml#/components/securitySchemes/refreshCookie
+  schemas:
+    UserStatus:
+      type: string
+      enum:
+      - UNVERIFIED
+      - ACTIVE
+      - SUSPENDED
+    User:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - email
+      - full_name
+      - status
+      - roles
+      - version
+      - created_at
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/UserId
+        email:
+          type: string
+          format: email
+          maxLength: 254
+        full_name:
+          type: string
+          minLength: 1
+          maxLength: 120
+        status:
+          $ref: '#/components/schemas/UserStatus'
+        roles:
+          type: array
+          items:
+            $ref: ./common.yaml#/components/schemas/Role
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    AccessToken:
+      type: object
+      additionalProperties: false
+      required:
+      - access_token
+      - token_type
+      - expires_in
+      properties:
+        access_token:
+          type: string
+        token_type:
+          const: Bearer
+        expires_in:
+          type: integer
+          minimum: 1

@@ -1,0 +1,859 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Transaction Service
+  version: 1.0.0
+  description: Transfer intake, workflow status and maker-checker for sensitive operations.
+servers:
+- url: /
+paths:
+  /api/v1/transactions:
+    post:
+      operationId: createTransfer
+      summary: Send money
+      description: A repeat with the same key and payload returns the original answer, which shows the
+        state at acceptance. Read the transaction for its current state.
+      x-permission: transactions:create
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - source_account_id
+              - destination_account_id
+              - amount
+              - currency
+              properties:
+                source_account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                destination_account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                description:
+                  type: string
+                  minLength: 0
+                  maxLength: 140
+      responses:
+        '202':
+          description: Accepted for processing
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            Idempotency-Replayed:
+              $ref: ./common.yaml#/components/headers/IdempotencyReplayed
+            Location:
+              $ref: ./common.yaml#/components/headers/Location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Transaction'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+    get:
+      operationId: listTransactions
+      summary: Search transactions
+      x-permission: transactions:read
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: query
+        required: false
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/TransactionStatus'
+      - name: type
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/TransactionType'
+      - name: created_from
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: created_to
+        in: query
+        required: false
+        schema:
+          type: string
+          format: date-time
+      - name: min_amount
+        in: query
+        required: false
+        schema:
+          $ref: ./common.yaml#/components/schemas/MoneyInput
+      - name: max_amount
+        in: query
+        required: false
+        schema:
+          $ref: ./common.yaml#/components/schemas/MoneyInput
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Transaction'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/transactions/{transaction_id}:
+    get:
+      operationId: getTransaction
+      summary: Transaction detail
+      x-permission: transactions:read
+      security:
+      - userToken: []
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Transaction
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionDetail'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/transactions/{transaction_id}/cancel:
+    post:
+      operationId: cancelTransaction
+      summary: Cancel before processing
+      x-permission: transactions:cancel
+      security:
+      - userToken: []
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Transaction
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransactionDetail'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/transactions/{transaction_id}/reverse:
+    post:
+      operationId: requestReversal
+      summary: Request a reversal
+      x-permission: transactions:reverse
+      security:
+      - userToken: []
+      parameters:
+      - name: transaction_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '202':
+          description: Waiting for a second finance operator
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            Idempotency-Replayed:
+              $ref: ./common.yaml#/components/headers/IdempotencyReplayed
+            Location:
+              $ref: ./common.yaml#/components/headers/Location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/deposits:
+    post:
+      operationId: createDeposit
+      summary: Create a simulated deposit
+      x-permission: transactions:deposit
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - account_id
+              - amount
+              - currency
+              - external_reference
+              - reason
+              properties:
+                account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                external_reference:
+                  type: string
+                  minLength: 1
+                  maxLength: 64
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '202':
+          description: Accepted, or waiting for approval above 10,000.00
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            Idempotency-Replayed:
+              $ref: ./common.yaml#/components/headers/IdempotencyReplayed
+            Location:
+              $ref: ./common.yaml#/components/headers/Location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Submission'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/adjustments:
+    post:
+      operationId: requestAdjustment
+      summary: Request a ledger adjustment
+      x-permission: transactions:adjust
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - account_id
+              - direction
+              - amount
+              - currency
+              - reason
+              properties:
+                account_id:
+                  $ref: ./common.yaml#/components/schemas/AccountId
+                direction:
+                  type: string
+                  enum:
+                  - CREDIT_CUSTOMER
+                  - DEBIT_CUSTOMER
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '202':
+          description: Waiting for a second finance operator
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            Idempotency-Replayed:
+              $ref: ./common.yaml#/components/headers/IdempotencyReplayed
+            Location:
+              $ref: ./common.yaml#/components/headers/Location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/transaction-approvals:
+    get:
+      operationId: listTransactionApprovals
+      summary: List approval requests
+      x-permission: transactions:approve
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/ApprovalStatus'
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/ApprovalRequest'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/transaction-approvals/{approval_id}/approve:
+    post:
+      operationId: approveTransaction
+      summary: Approve and execute
+      description: The requester receives 403.
+      x-permission: transactions:approve
+      security:
+      - userToken: []
+      parameters:
+      - name: approval_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/ApprovalId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Request with its new transaction
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/transaction-approvals/{approval_id}/reject:
+    post:
+      operationId: rejectTransaction
+      summary: Reject a request
+      description: The requester receives 403.
+      x-permission: transactions:approve
+      security:
+      - userToken: []
+      parameters:
+      - name: approval_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/ApprovalId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Request
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ApprovalRequest'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+    serviceToken:
+      $ref: ./common.yaml#/components/securitySchemes/serviceToken
+    refreshCookie:
+      $ref: ./common.yaml#/components/securitySchemes/refreshCookie
+  schemas:
+    TransactionType:
+      type: string
+      enum:
+      - TRANSFER
+      - DEPOSIT
+      - REVERSAL
+      - ADJUSTMENT
+    TransactionStatus:
+      type: string
+      enum:
+      - PENDING
+      - VALIDATING
+      - RISK_CHECK
+      - UNDER_REVIEW
+      - PROCESSING
+      - POSTED
+      - COMPLETED
+      - REVERSED
+      - REJECTED
+      - FAILED
+      - CANCELLED
+      - EXPIRED
+    ReasonCode:
+      type: string
+      enum:
+      - INSUFFICIENT_FUNDS
+      - ACCOUNT_NOT_ACTIVE
+      - DESTINATION_UNAVAILABLE
+      - CURRENCY_MISMATCH
+      - LIMIT_EXCEEDED
+      - RISK_REJECTED
+      - REVIEW_REJECTED
+      - DEPENDENCY_UNAVAILABLE
+      - HOLD_EXPIRED
+      - LEDGER_REJECTED
+      - NOT_STARTED_IN_TIME
+      - REVIEW_TIMEOUT
+      - CANCELLED_BY_CUSTOMER
+      - CANCELLED_BY_ADMIN
+    ApprovalStatus:
+      type: string
+      enum:
+      - PENDING
+      - APPROVED
+      - REJECTED
+      - EXPIRED
+    Transaction:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - type
+      - status
+      - source_account_id
+      - destination_account_id
+      - amount
+      - currency
+      - description
+      - reason_code
+      - created_at
+      - version
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        source_account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        destination_account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        amount:
+          $ref: ./common.yaml#/components/schemas/Money
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        description:
+          type:
+          - string
+          - 'null'
+          minLength: 0
+          maxLength: 140
+        reason_code:
+          anyOf:
+          - $ref: '#/components/schemas/ReasonCode'
+          - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+    TransactionDetail:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - type
+      - status
+      - source_account_id
+      - destination_account_id
+      - amount
+      - currency
+      - description
+      - reason_code
+      - created_at
+      - version
+      - completed_at
+      - journal_id
+      - reverses_transaction_id
+      - reversal_transaction_id
+      - can_cancel
+      - status_history
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/TransactionId
+        type:
+          $ref: '#/components/schemas/TransactionType'
+        status:
+          $ref: '#/components/schemas/TransactionStatus'
+        source_account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        destination_account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        amount:
+          $ref: ./common.yaml#/components/schemas/Money
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        description:
+          type:
+          - string
+          - 'null'
+          minLength: 0
+          maxLength: 140
+        reason_code:
+          anyOf:
+          - $ref: '#/components/schemas/ReasonCode'
+          - type: 'null'
+        created_at:
+          type: string
+          format: date-time
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        completed_at:
+          type:
+          - string
+          - 'null'
+          format: date-time
+        journal_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/JournalId
+          - type: 'null'
+        reverses_transaction_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/TransactionId
+          - type: 'null'
+        reversal_transaction_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/TransactionId
+          - type: 'null'
+        can_cancel:
+          type: boolean
+        status_history:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - status
+            - reason_code
+            - changed_at
+            properties:
+              status:
+                $ref: '#/components/schemas/TransactionStatus'
+              reason_code:
+                anyOf:
+                - $ref: '#/components/schemas/ReasonCode'
+                - type: 'null'
+              changed_at:
+                type: string
+                format: date-time
+        risk:
+          description: Present for staff only.
+          type: object
+          additionalProperties: false
+          required:
+          - mode
+          - decision
+          - score
+          properties:
+            mode:
+              type: string
+              enum:
+              - NORMAL
+              - RULES_ONLY
+              - FALLBACK
+              - SKIPPED
+            decision:
+              type:
+              - string
+              - 'null'
+              enum:
+              - APPROVE
+              - REVIEW
+              - REJECT
+              - null
+            score:
+              type:
+              - number
+              - 'null'
+              minimum: 0
+              maximum: 1
+    ApprovalRequest:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - kind
+      - status
+      - details
+      - reason
+      - requested_by
+      - decided_by
+      - decision_note
+      - transaction_id
+      - expires_at
+      - created_at
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/ApprovalId
+        kind:
+          type: string
+          enum:
+          - REVERSAL
+          - ADJUSTMENT
+          - DEPOSIT
+        status:
+          $ref: '#/components/schemas/ApprovalStatus'
+        details:
+          type: object
+        reason:
+          type: string
+        requested_by:
+          $ref: ./common.yaml#/components/schemas/UserId
+        decided_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        decision_note:
+          type:
+          - string
+          - 'null'
+        transaction_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/TransactionId
+          - type: 'null'
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    Submission:
+      oneOf:
+      - type: object
+        additionalProperties: false
+        required:
+        - kind
+        - transaction
+        properties:
+          kind:
+            const: TRANSACTION
+          transaction:
+            $ref: '#/components/schemas/Transaction'
+      - type: object
+        additionalProperties: false
+        required:
+        - kind
+        - approval
+        properties:
+          kind:
+            const: APPROVAL
+          approval:
+            $ref: '#/components/schemas/ApprovalRequest'

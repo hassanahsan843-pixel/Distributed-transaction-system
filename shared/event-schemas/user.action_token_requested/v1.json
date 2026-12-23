@@ -1,0 +1,62 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/user.action_token_requested/v1.json",
+  "title": "user.action_token_requested",
+  "description": "A link must be sent. The token itself is never in an event.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "user.action_token_requested"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "identity-service"
+    },
+    "aggregate_type": {
+      "const": "user"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "purpose"
+      ],
+      "properties": {
+        "user_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        },
+        "purpose": {
+          "type": "string",
+          "enum": [
+            "VERIFY_EMAIL",
+            "RESET_PASSWORD"
+          ]
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "user.action_token_requested",
+      "version": 1,
+      "aggregate_type": "user",
+      "aggregate_id": "usr_11111111111111111111111111111111",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "identity-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "user_id": "usr_11111111111111111111111111111111",
+        "purpose": "VERIFY_EMAIL"
+      }
+    }
+  ]
+}

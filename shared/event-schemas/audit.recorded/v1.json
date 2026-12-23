@@ -1,0 +1,129 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/audit.recorded/v1.json",
+  "title": "audit.recorded",
+  "description": "An action that must be traceable. Never contains secrets.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "audit.recorded"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "type": "string"
+    },
+    "aggregate_type": {
+      "type": "string"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "actor_type",
+        "actor_id",
+        "actor_roles",
+        "action",
+        "target_type",
+        "target_id",
+        "outcome",
+        "reason",
+        "source_ip",
+        "details"
+      ],
+      "properties": {
+        "actor_type": {
+          "type": "string",
+          "enum": [
+            "USER",
+            "SERVICE",
+            "ANONYMOUS"
+          ]
+        },
+        "actor_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "actor_roles": {
+          "type": "array",
+          "items": {
+            "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Role"
+          }
+        },
+        "action": {
+          "type": "string",
+          "pattern": "^[a-z_]+\\.[a-z_]+$"
+        },
+        "target_type": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "target_id": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "outcome": {
+          "type": "string",
+          "enum": [
+            "SUCCESS",
+            "DENIED",
+            "FAILURE"
+          ]
+        },
+        "reason": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "source_ip": {
+          "type": [
+            "string",
+            "null"
+          ]
+        },
+        "details": {
+          "type": "object"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "audit.recorded",
+      "version": 1,
+      "aggregate_type": "transaction",
+      "aggregate_id": "txn_cccccccccccccccccccccccccccccccc",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "transaction-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "actor_type": "USER",
+        "actor_id": "usr_11111111111111111111111111111111",
+        "actor_roles": [
+          "CUSTOMER"
+        ],
+        "action": "transaction.create",
+        "target_type": "transaction",
+        "target_id": "txn_cccccccccccccccccccccccccccccccc",
+        "outcome": "SUCCESS",
+        "reason": null,
+        "source_ip": "192.0.2.10",
+        "details": {}
+      }
+    }
+  ]
+}

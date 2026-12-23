@@ -1,0 +1,859 @@
+# DTPS API contract. Rules: docs/implementation/TECHNICAL-BLUEPRINT.md section 4.
+openapi: 3.1.0
+info:
+  title: Account Service
+  version: 1.0.0
+  description: Financial accounts, their status and limits. Balances belong to the Ledger Service.
+servers:
+- url: /
+paths:
+  /api/v1/accounts:
+    post:
+      operationId: createAccount
+      summary: Open an account
+      x-permission: accounts:create
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/IdempotencyKey
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - type
+              - currency
+              - display_name
+              properties:
+                type:
+                  $ref: '#/components/schemas/AccountType'
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+                display_name:
+                  type: string
+                  minLength: 1
+                  maxLength: 60
+                owner_id:
+                  $ref: ./common.yaml#/components/schemas/UserId
+              description: '`owner_id` is accepted from administrators only.'
+      responses:
+        '201':
+          description: Account in PENDING_ACTIVATION
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            Idempotency-Replayed:
+              $ref: ./common.yaml#/components/headers/IdempotencyReplayed
+            Location:
+              $ref: ./common.yaml#/components/headers/Location
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+    get:
+      operationId: listAccounts
+      summary: List accounts
+      description: Customers see their own accounts only.
+      x-permission: accounts:read
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/AccountStatus'
+      - name: owner_id
+        in: query
+        required: false
+        schema:
+          $ref: ./common.yaml#/components/schemas/UserId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/Account'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/accounts/{account_id}:
+    get:
+      operationId: getAccount
+      summary: Account detail
+      x-permission: accounts:read
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Account
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+            ETag:
+              $ref: ./common.yaml#/components/headers/ETag
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/accounts/{account_id}/history:
+    get:
+      operationId: getAccountHistory
+      summary: Status and limit changes
+      x-permission: accounts:read-history
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/AccountChange'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/accounts/lookup:
+    post:
+      operationId: lookupRecipient
+      summary: Find a recipient
+      x-permission: accounts:lookup
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - account_number
+              properties:
+                account_number:
+                  type: string
+                  pattern: ^[0-9]{12}$
+      responses:
+        '200':
+          description: Recipient
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Recipient'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/accounts/{account_id}/close:
+    post:
+      operationId: closeAccount
+      summary: Close an empty account
+      x-permission: accounts:close
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Account
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/accounts/{account_id}/suspend:
+    post:
+      operationId: suspendAccount
+      summary: Suspend an account
+      x-permission: accounts:manage
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Account
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/accounts/{account_id}/reactivate:
+    post:
+      operationId: reactivateAccount
+      summary: Reactivate an account
+      x-permission: accounts:manage
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Account
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/admin/accounts/{account_id}/limits:
+    post:
+      operationId: changeLimits
+      summary: Change transfer limits
+      x-permission: accounts:manage-limits
+      security:
+      - userToken: []
+      parameters:
+      - name: account_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/AccountId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - per_transfer_limit
+              - daily_limit
+              - reason
+              properties:
+                per_transfer_limit:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                daily_limit:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          description: Applied
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Account'
+        '202':
+          description: Above the default limits, waiting for a second administrator
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LimitApproval'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/limit-approvals:
+    get:
+      operationId: listLimitApprovals
+      summary: List limit requests
+      x-permission: accounts:approve-limits
+      security:
+      - userToken: []
+      parameters:
+      - name: status
+        in: query
+        required: false
+        schema:
+          $ref: '#/components/schemas/ApprovalStatus'
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - $ref: ./common.yaml#/components/parameters/Limit
+      - $ref: ./common.yaml#/components/parameters/Cursor
+      responses:
+        '200':
+          description: Page
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                type: object
+                additionalProperties: false
+                required:
+                - items
+                - next_cursor
+                properties:
+                  items:
+                    type: array
+                    maxItems: 100
+                    items:
+                      $ref: '#/components/schemas/LimitApproval'
+                  next_cursor:
+                    type:
+                    - string
+                    - 'null'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/limit-approvals/{approval_id}/approve:
+    post:
+      operationId: approveLimit
+      summary: Approve a limit request
+      description: The requester receives 403.
+      x-permission: accounts:approve-limits
+      security:
+      - userToken: []
+      parameters:
+      - name: approval_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/ApprovalId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Request
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LimitApproval'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/limit-approvals/{approval_id}/reject:
+    post:
+      operationId: rejectLimit
+      summary: Reject a limit request
+      description: The requester receives 403.
+      x-permission: accounts:approve-limits
+      security:
+      - userToken: []
+      parameters:
+      - name: approval_id
+        in: path
+        required: true
+        schema:
+          $ref: ./common.yaml#/components/schemas/ApprovalId
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: ./common.yaml#/components/schemas/ReasonRequest
+      responses:
+        '200':
+          description: Request
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/LimitApproval'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /internal/v1/accounts/validate-transfer:
+    post:
+      operationId: validateTransfer
+      summary: Check accounts for a transfer
+      x-permission: account:validate
+      x-internal: true
+      security:
+      - serviceToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - transaction_type
+              - initiated_by
+              - source_account_id
+              - destination_account_id
+              - amount
+              - currency
+              properties:
+                transaction_type:
+                  type: string
+                  enum:
+                  - TRANSFER
+                  - DEPOSIT
+                  - REVERSAL
+                  - ADJUSTMENT
+                initiated_by:
+                  $ref: ./common.yaml#/components/schemas/UserId
+                source_account_id:
+                  anyOf:
+                  - $ref: ./common.yaml#/components/schemas/AccountId
+                  - type: 'null'
+                destination_account_id:
+                  anyOf:
+                  - $ref: ./common.yaml#/components/schemas/AccountId
+                  - type: 'null'
+                amount:
+                  $ref: ./common.yaml#/components/schemas/MoneyInput
+                currency:
+                  $ref: ./common.yaml#/components/schemas/Currency
+              description: An account is null when that side is a system account.
+      responses:
+        '200':
+          description: Definite answer
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/TransferValidation'
+        '400':
+          $ref: ./common.yaml#/components/responses/BadRequest
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+components:
+  securitySchemes:
+    userToken:
+      $ref: ./common.yaml#/components/securitySchemes/userToken
+    serviceToken:
+      $ref: ./common.yaml#/components/securitySchemes/serviceToken
+    refreshCookie:
+      $ref: ./common.yaml#/components/securitySchemes/refreshCookie
+  schemas:
+    AccountType:
+      type: string
+      enum:
+      - CHECKING
+      - SAVINGS
+      - BUSINESS
+    AccountStatus:
+      type: string
+      enum:
+      - PENDING_ACTIVATION
+      - ACTIVE
+      - SUSPENDED
+      - CLOSED
+    ApprovalStatus:
+      type: string
+      enum:
+      - PENDING
+      - APPROVED
+      - REJECTED
+      - EXPIRED
+    Account:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - owner_id
+      - account_number
+      - type
+      - currency
+      - status
+      - display_name
+      - per_transfer_limit
+      - daily_limit
+      - version
+      - created_at
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        owner_id:
+          $ref: ./common.yaml#/components/schemas/UserId
+        account_number:
+          type: string
+          pattern: ^[0-9]{12}$
+        type:
+          $ref: '#/components/schemas/AccountType'
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+        status:
+          $ref: '#/components/schemas/AccountStatus'
+        display_name:
+          type: string
+          minLength: 1
+          maxLength: 60
+        per_transfer_limit:
+          $ref: ./common.yaml#/components/schemas/Money
+        daily_limit:
+          $ref: ./common.yaml#/components/schemas/Money
+        version:
+          type: integer
+          format: int64
+          minimum: 0
+        created_at:
+          type: string
+          format: date-time
+    AccountChange:
+      type: object
+      additionalProperties: false
+      required:
+      - field
+      - old_value
+      - new_value
+      - reason
+      - changed_by
+      - changed_at
+      properties:
+        field:
+          type: string
+          enum:
+          - status
+          - limits
+        old_value:
+          type:
+          - object
+          - 'null'
+        new_value:
+          type: object
+        reason:
+          type: string
+        changed_by:
+          $ref: ./common.yaml#/components/schemas/UserId
+        changed_at:
+          type: string
+          format: date-time
+    Recipient:
+      type: object
+      additionalProperties: false
+      required:
+      - account_id
+      - masked_name
+      - currency
+      properties:
+        account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        masked_name:
+          type: string
+        currency:
+          $ref: ./common.yaml#/components/schemas/Currency
+    LimitApproval:
+      type: object
+      additionalProperties: false
+      required:
+      - id
+      - account_id
+      - per_transfer_limit
+      - daily_limit
+      - reason
+      - status
+      - requested_by
+      - decided_by
+      - expires_at
+      - created_at
+      properties:
+        id:
+          $ref: ./common.yaml#/components/schemas/ApprovalId
+        account_id:
+          $ref: ./common.yaml#/components/schemas/AccountId
+        per_transfer_limit:
+          $ref: ./common.yaml#/components/schemas/Money
+        daily_limit:
+          $ref: ./common.yaml#/components/schemas/Money
+        reason:
+          type: string
+        status:
+          $ref: '#/components/schemas/ApprovalStatus'
+        requested_by:
+          $ref: ./common.yaml#/components/schemas/UserId
+        decided_by:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        expires_at:
+          type: string
+          format: date-time
+        created_at:
+          type: string
+          format: date-time
+    TransferValidation:
+      type: object
+      additionalProperties: false
+      required:
+      - result
+      - daily_limit
+      - source_owner_id
+      - destination_owner_id
+      properties:
+        result:
+          type: string
+          enum:
+          - VALID
+          - ACCOUNT_NOT_ACTIVE
+          - DESTINATION_UNAVAILABLE
+          - CURRENCY_MISMATCH
+          - LIMIT_EXCEEDED
+        daily_limit:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/Money
+          - type: 'null'
+        source_owner_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+        destination_owner_id:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/UserId
+          - type: 'null'
+      description: '`LIMIT_EXCEEDED` covers the per-transfer limit. The Transaction Service enforces the
+        returned daily limit.'

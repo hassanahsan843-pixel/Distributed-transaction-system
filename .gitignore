@@ -1,0 +1,47 @@
+# Secrets and local settings
+.env
+.env.*
+!.env.example
+*.pem
+*.key
+.claude/settings.local.json
+
+# Python
+.venv/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.hypothesis/
+.coverage*
+htmlcov/
+dist/
+build/
+*.egg-info/
+
+# Web
+node_modules/
+.pnpm-store/
+.vite/
+playwright-report/
+test-results/
+
+# Generated data, models and reports
+data/synthetic-datasets/
+ml/datasets/
+ml/models/
+mlruns/
+*.parquet
+*.onnx
+
+# Terraform
+.terraform/
+*.tfstate*
+*.tfvars
+
+# Editors and OS
+.idea/
+.vscode/
+.DS_Store
+Thumbs.db

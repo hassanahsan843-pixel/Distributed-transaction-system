@@ -1,0 +1,78 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://dtps.local/schemas/user.role_changed/v1.json",
+  "title": "user.role_changed",
+  "description": "The roles of a user changed.",
+  "allOf": [
+    {
+      "$ref": "https://dtps.local/schemas/envelope/v1.json"
+    }
+  ],
+  "properties": {
+    "event_type": {
+      "const": "user.role_changed"
+    },
+    "version": {
+      "const": 1
+    },
+    "producer": {
+      "const": "identity-service"
+    },
+    "aggregate_type": {
+      "const": "user"
+    },
+    "data": {
+      "type": "object",
+      "required": [
+        "user_id",
+        "status",
+        "roles",
+        "changed_by"
+      ],
+      "properties": {
+        "user_id": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        },
+        "status": {
+          "type": "string",
+          "enum": [
+            "ACTIVE",
+            "UNVERIFIED",
+            "SUSPENDED"
+          ]
+        },
+        "roles": {
+          "type": "array",
+          "items": {
+            "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/Role"
+          }
+        },
+        "changed_by": {
+          "$ref": "https://dtps.local/schemas/common/v1.json#/$defs/UserId"
+        }
+      }
+    }
+  },
+  "examples": [
+    {
+      "event_id": "evt_eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "event_type": "user.role_changed",
+      "version": 1,
+      "aggregate_type": "user",
+      "aggregate_id": "usr_11111111111111111111111111111111",
+      "aggregate_version": 1,
+      "occurred_at": "2026-12-23T10:00:00.000000Z",
+      "producer": "identity-service",
+      "correlation_id": "0197a3c2-7d0e-7c55-9c0e-2f1b7a4f9d10",
+      "causation_id": null,
+      "data": {
+        "user_id": "usr_11111111111111111111111111111111",
+        "status": "ACTIVE",
+        "roles": [
+          "CUSTOMER"
+        ],
+        "changed_by": "usr_11111111111111111111111111111111"
+      }
+    }
+  ]
+}

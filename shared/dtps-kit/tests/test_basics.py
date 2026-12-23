@@ -1,0 +1,68 @@
+import json
+import logging
+import uuid
+
+import pytest
+from dtps_kit.context import NetworkCallInTransaction, forbid_open_transaction, in_transaction
+from dtps_kit.events import Event, InvalidEvent, topic_for, validate
+from dtps_kit.ids import decode, encode, new_id
+from dtps_kit.logs import JsonFormatter
+
+
+def opened(**changes: object) -> Event:
+    account = new_id()
+    data = {"account_id": encode("acc", account), "currency": "USD"} | changes
+    return Event("ledger.account_opened", "ledger-service", "ledger_account", account, 1, data, "acc")
+
+
+def test_identifiers_round_trip_and_are_ordered() -> None:
+    first, second = new_id(), new_id()
+    assert decode("acc", encode("acc", first)) == first
+    assert first < second
+
+
+@pytest.mark.parametrize("text", ["usr_" + "a" * 32, "acc_" + "A" * 32, "acc_1", "acc_" + "a" * 32 + "\n", ""])
+def test_wrong_identifiers_are_refused(text: str) -> None:
+    with pytest.raises(ValueError, match="expected an identifier"):
+        decode("acc", text)
+
+
+def test_event_matches_its_contract() -> None:
+    validate(opened().envelope())
+
+
+def test_invalid_event_is_refused_without_repeating_its_data() -> None:
+    with pytest.raises(InvalidEvent) as caught:
+        validate(opened(currency="private-value").envelope())
+    assert "data/currency" in str(caught.value)
+    assert "private-value" not in str(caught.value)
+
+
+def test_topics() -> None:
+    assert topic_for("user.registered") == topic_for("session.revoked") == "dtps.identity.events.v1"
+    assert topic_for("transaction.posted") == "dtps.transaction.events.v1"
+
+
+def test_logs_drop_unknown_fields_and_exception_text() -> None:
+    try:
+        raise ValueError("secret-in-message")
+    except ValueError as error:
+        info = (type(error), error, error.__traceback__)
+    record = logging.LogRecord("x", logging.ERROR, "", 1, "failed", None, info)
+    record.password = "secret-in-field"  # noqa: S105
+    account = str(uuid.uuid4())
+    record.__dict__["account_id"] = account
+    line = JsonFormatter("test").format(record)
+    assert "secret" not in line
+    assert json.loads(line)["account_id"] == account
+    assert json.loads(line)["error_type"] == "ValueError"
+
+
+def test_network_calls_are_refused_inside_a_transaction() -> None:
+    forbid_open_transaction()
+    token = in_transaction.set(True)
+    try:
+        with pytest.raises(NetworkCallInTransaction):
+            forbid_open_transaction()
+    finally:
+        in_transaction.reset(token)
