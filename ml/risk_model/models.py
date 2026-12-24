@@ -62,6 +62,7 @@ def everything(data: Data, seed: int) -> list[Trained]:
     found.append(Trained("decision tree", lambda q: log_odds(tree.predict_proba(q)[:, 1]), tree, settings))
     settings = {"n_estimators": 150, "max_depth": 16, "min_samples_leaf": 20, "max_samples": 0.3}
     forest = RandomForestClassifier(**settings, class_weight=classes, random_state=seed, n_jobs=-1).fit(x, y)
+    forest.n_jobs = 1  # threads would add up the trees in any order, and the last digits would differ
     found.append(Trained("random forest", lambda q: log_odds(forest.predict_proba(q)[:, 1]), forest, settings))
     settings = {
         "objective": "binary",

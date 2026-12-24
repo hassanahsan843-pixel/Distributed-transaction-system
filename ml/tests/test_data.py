@@ -74,6 +74,8 @@ def test_two_trainings_give_the_same_file_and_report(data: Data) -> None:
         report["served"].pop("latency")
         report["gate"].pop("fast")
         report["gate"].pop("passed")
+    for name, found in first["models"].items():
+        assert found == second["models"][name], name
     assert first == second
     assert first["served"]["largest_difference_to_training"] < 1e-3
     assert facts["trained_from"]["data"] == data.source

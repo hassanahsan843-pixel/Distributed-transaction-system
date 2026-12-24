@@ -28,7 +28,9 @@ from risk_service.registry import Deployed, Registry
 PRODUCER = "risk-service"
 DECISIONS = Counter("risk_decisions_total", "Assessments by result", ["kind", "decision"])
 RULES_FIRED = Counter("risk_rules_fired_total", "Rules that matched a transfer", ["rule"])
-REVIEWS = Counter("risk_review_decisions_total", "Decisions of analysts", ["decision"])
+REVIEWS = Counter(
+    "risk_review_decisions_total", "Decisions of analysts, and who stopped the transfer", ["decision", "by"]
+)
 FAILED = Counter("risk_model_failures_total", "Transfers for which the model gave no score")
 INFERENCE = Histogram(
     "model_inference_seconds",
@@ -113,6 +115,12 @@ class Verdict:
     score: float
     decision: Decision
     reasons: list[Reason]
+
+
+def _stopped_by(reasons: Sequence[str]) -> str:
+    if not reasons:
+        return "fallback"
+    return "model" if MODEL in reasons else "rules"
 
 
 class Risk:
@@ -340,7 +348,14 @@ class Risk:
             return (await execute(connection, f"{_REVIEW} WHERE id = :id", id=identifier)).one()
 
         decided = await self._db.run(work)
-        REVIEWS.labels(decision).inc()
+        # A model whose cases are mostly approved stops too many people (Blueprint 10.6)
+        async with self._db.transaction() as connection:
+            reasons = await fetch_one(
+                connection,
+                "SELECT reasons FROM risk_assessments WHERE transaction_id = :id ORDER BY created_at DESC LIMIT 1",
+                id=decided.transaction_id,
+            )
+        REVIEWS.labels(decision, _stopped_by(reasons.reasons if reasons else [])).inc()
         return decided
 
     async def clean(self) -> int:

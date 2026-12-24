@@ -1539,6 +1539,8 @@ decision = REJECT  if score >= t_reject
            APPROVE otherwise
 ```
 
+The model can only make a decision stricter. When it does, the reason `MODEL_SCORE` is added.
+
 | Rule | Default trigger | Action |
 |---|---|---|
 | `LARGE_AMOUNT` | Amount over 5,000.00 and over 5 times the 30-day average | REVIEW |
@@ -1551,7 +1553,7 @@ decision = REJECT  if score >= t_reject
 | `RAPID_PASS_THROUGH` | More than 80% of funds received in the last hour leave again, and over 1,000.00 | REVIEW |
 | `NEW_ACCOUNT_LARGE` | Account under 7 days old, and over 1,000.00 | REVIEW |
 
-Only a `TRANSFER` is assessed. Deposits, reversals and adjustments come from staff and record `risk_mode = SKIPPED`. A rule is changed by a new version in `risk_rules`; `rules_version` is a hash of all active rules, so a stored decision can be explained later. Until the model exists (Phase 7), every assessment has `mode = RULES_ONLY` and no score.
+Only a `TRANSFER` is assessed. Deposits, reversals and adjustments come from staff and record `risk_mode = SKIPPED`. A rule is changed by a new version in `risk_rules`; `rules_version` is a hash of all active rules, so a stored decision can be explained later. Without an active model, or when it fails, an assessment has `mode = RULES_ONLY` and no score.
 
 If the service does not answer, the Transaction Service applies FR-08.6. The Risk Service finds transfers without an assessment by itself and stores one with `kind = RESCORE`. This never changes a transaction; a late `REJECT` or `REVIEW` is visible in `risk_decisions_total` and in the audit log.
 
@@ -1781,17 +1783,17 @@ $$\frac{\partial L}{\partial W_k} = A_{k-1}^{T}\,\delta_k,\qquad \frac{\partial 
 
 Report all metrics in FR-17.3 with 95% bootstrap confidence intervals, for each fraud scenario and for unseen accounts.
 
-- **Thresholds** are chosen on validation data: `t_review` so that at most 2% of legitimate transactions go to review, `t_reject` so that precision is at least 95%. The test set is used once.
+- **Thresholds** are chosen on validation data: `t_review` so that 1.75% of legitimate transactions go to review, which leaves a margin to the 2% of the gate, `t_reject` so that precision is at least 95%. The test set is used once.
 - **Calibration** with isotonic regression or Platt scaling, shown with a reliability diagram and Brier score.
 - **Gate:** PR-AUC above rules only and above the active model within the confidence interval, false-positive rate at most 2%, inference p95 below 20 ms, serving and training outputs equal. Otherwise the model is not promoted.
 - **Choice:** the best model by this gate is served. If the neural network loses to gradient boosting, the report says so.
 
 ### 10.6 Production
-- **Registry:** MLflow stores data hash, feature version, code commit, parameters, metrics and artifact. Export to ONNX; the service checks the SHA-256 before loading. Pickle files are never loaded in a service.
-- **Rollout:** `SHADOW` (scores recorded, not used) → `ACTIVE`. Rollback activates the previous version.
+- **Registry:** MLflow records each training: data hash, feature version, code commit, parameters, metrics and the files. The chosen model goes into the release as `model.onnx` with a `card.json`, and `model_deployments` in the Risk database says which one decides. The service compares the SHA-256 of the file with the database and the card before loading. Pickle files are never loaded in a service.
+- **Rollout:** `SHADOW` (scores recorded, not used) → `ACTIVE` → `RETIRED`. Rollback activates the previous version. An analyst does this in the Risk section, it is in the audit log, and it counts for the next transfer. A model that did not pass the gate cannot be activated.
 - **Monitoring:** population stability index per feature and for the score (warning at 0.1, alert at 0.25), review rate, analyst agreement, latency.
 - **Retraining:** started by hand after drift or enough new labels. Analyst decisions are labels with selection bias, because only reviewed cases have them; the report states this.
-- **Explanation:** SHAP for tree models, coefficients for logistic regression, integrated gradients for the network. The top 3 reasons are shown to analysts.
+- **Explanation:** one method for every kind of model: each number is replaced by its typical value, and the drop of the score is its effect. The top 3 reasons are shown to analysts. For trees, the training report compares them with exact SHAP values. The method needs no extra library in the service.
 
 ---
 

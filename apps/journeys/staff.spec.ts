@@ -39,18 +39,18 @@ test("UC-06: an analyst approves a transfer that was stopped", async ({ browser 
   await expect(cleo.getByRole("status").getByText("Completed")).toBeVisible();
 });
 
-test("a model is activated, and taken out of service again", async ({ browser }) => {
+test("an analyst sees the models and what a change would do", async ({ browser }) => {
+  test.setTimeout(150_000);
+  // Other journeys send transfers at the same time, so nothing is activated here. tests/e2e/test_models.py does that
   const page = await enter(browser, "risk", "operations");
   await page.getByRole("link", { name: "Risk models" }).click();
   const model = page.locator("section").filter({ has: page.getByText("Quality (PR-AUC)") }).first();
-  await expect(model.getByText("Shadow", { exact: true })).toBeVisible({ timeout: 90_000 });
+  await expect(model.getByText("Passed", { exact: true })).toBeVisible({ timeout: 90_000 });
   await accessible(page);
   await model.getByRole("button", { name: "Activate" }).click();
-  await decide(page, "Activate", "Browser test");
-  await expect(model.getByText("Active", { exact: true })).toBeVisible();
-  await model.getByRole("button", { name: "Retire" }).click();
-  await decide(page, "Retire", "Browser test is over");
-  await expect(model.getByText("Retired", { exact: true })).toBeVisible();
+  await expect(page.getByRole("dialog").getByText(/takes part in every decision/)).toBeVisible();
+  await page.getByRole("dialog").getByRole("button", { name: "Go back" }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
 
 test("UC-08 and UC-09: ledger, reconciliation and booking", async ({ browser }) => {
