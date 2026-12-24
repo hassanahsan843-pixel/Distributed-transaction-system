@@ -59,7 +59,11 @@ function headers(index) {
   return { Authorization: known.value, "Content-Type": "application/json" };
 }
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
+// These measure speed. With realistic amounts, people run out of money after a while, and a refusal is less work than
+// a transfer, so a later run would look faster than an earlier one
+const SPEED = ["constant", "ramp", "spike", "burst", "soak"].includes(__ENV.PROFILE);
 function amount(person) {
+  if (SPEED) return (0.5 + Math.random()).toFixed(2);
   const normal = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
   return Math.min(4999, Math.max(0.5, person.median * Math.exp(person.spread * normal))).toFixed(2);
 }
