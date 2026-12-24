@@ -1,6 +1,6 @@
 # The risk model
 
-Date: 2026-12-25. Model `gb-34e90425`, numbers of version 2, made by [model.yml](../../.github/workflows/model.yml) with seed 1.
+Date: 2026-12-25. Model `gb-84ae95f0`, numbers of version 2, made by [model.yml](../../.github/workflows/model.yml) with seed 1. Two machines made the same file, byte for byte.
 
 **Result: gradient boosting passed the gate. On transfers it had never seen, it stops 98.6% of the fraudulent ones and 1.6% of the honest ones. The rules alone stop 51.2% and 0.4%. It starts on trial and decides nothing until an analyst activates it.**
 
