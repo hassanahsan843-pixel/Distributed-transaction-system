@@ -102,7 +102,7 @@ test("UC-01: registration and entry pages", async ({ page }) => {
   await page.getByRole("button", { name: "Register" }).click();
   await expect(page.getByRole("heading", { name: "Check your email" })).toBeVisible();
   await page.goto(`${SITE.customer}/verify-email#token=not-a-real-token-but-long-enough-to-be-sent`);
-  expect(page.url()).not.toContain("token");
+  await expect(page).not.toHaveURL(/token/);
   await page.getByRole("button", { name: "Confirm" }).click();
   await expect(page.getByRole("alert")).toBeVisible();
   await accessible(page);

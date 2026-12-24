@@ -2,16 +2,16 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Browser, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-type Name = "admin" | "admin2" | "finance" | "finance2" | "risk" | "auditor" | "operator" | "ana" | "ben";
+type Name = "admin" | "admin2" | "finance" | "finance2" | "risk" | "auditor" | "operator" | "ana" | "ben" | "cleo";
 export const world = JSON.parse(readFileSync("/run/people.json", "utf-8")) as {
   people: Record<Name, { email: string; password: string; id: string }>;
-  accounts: Record<"ana" | "ben", string>;
-  numbers: Record<"ana" | "ben", string>;
+  accounts: Record<"ana" | "ben" | "cleo", string>;
+  numbers: Record<"ana" | "ben" | "cleo", string>;
 };
 const PORT = 8080;
 export const SITE = { customer: `http://localhost:${PORT}`, admin: `http://admin.localhost:${PORT}`, operations: `http://operations.localhost:${PORT}` };
 
-/** A browser of its own for each person. Errors of the page or refused content fail the test. */
+/** One person may sign in 5 times a minute, so the tests share the work between Ana and Cleo. A browser of its own for each person. Errors of the page or refused content fail the test. */
 export async function enter(browser: Browser, name: Name, site: keyof typeof SITE, path = "/"): Promise<Page> {
   const page = await (await browser.newContext()).newPage();
   page.on("pageerror", (error) => { throw error; });

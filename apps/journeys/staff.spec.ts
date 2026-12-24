@@ -2,11 +2,11 @@ import { expect, test } from "@playwright/test";
 import { accessible, decide, enter, fillTransfer, SITE, world } from "./support.ts";
 
 test("UC-07: one person requests a reversal, another approves it", async ({ browser }) => {
-  const ana = await enter(browser, "ana", "customer");
-  await fillTransfer(ana, "7.77", "To reverse");
-  await ana.getByRole("button", { name: "Send $7.77" }).click();
-  await expect(ana.getByRole("status").getByText("Completed")).toBeVisible();
-  const path = new URL(ana.url()).pathname;
+  const cleo = await enter(browser, "cleo", "customer");
+  await fillTransfer(cleo, "7.77", "To reverse");
+  await cleo.getByRole("button", { name: "Send $7.77" }).click();
+  await expect(cleo.getByRole("status").getByText("Completed")).toBeVisible();
+  const path = new URL(cleo.url()).pathname;
   const maker = await enter(browser, "finance", "operations", path);
   await maker.getByRole("button", { name: "Request a reversal" }).click();
   await accessible(maker);
@@ -17,23 +17,23 @@ test("UC-07: one person requests a reversal, another approves it", async ({ brow
   const checker = await enter(browser, "finance2", "operations", "/approvals");
   await panel(checker).getByRole("button", { name: "Approve" }).click();
   await decide(checker, "Approve", "Confirmed by phone");
-  await ana.reload();
-  await expect(ana.getByRole("status").getByText("Reversed")).toBeVisible();
+  await cleo.reload();
+  await expect(cleo.getByRole("status").getByText("Reversed")).toBeVisible();
 });
 
 test("UC-06: an analyst approves a transfer that was stopped", async ({ browser }) => {
-  const ana = await enter(browser, "ana", "customer");
-  await fillTransfer(ana, "3000", "Large");
-  await ana.getByRole("button", { name: "Send $3,000.00" }).click();
-  await expect(ana.getByText(/We are reviewing this transfer/)).toBeVisible();
-  const id = new URL(ana.url()).pathname.split("/").at(-1) as string;
+  const cleo = await enter(browser, "cleo", "customer");
+  await fillTransfer(cleo, "3000", "Large");
+  await cleo.getByRole("button", { name: "Send $3,000.00" }).click();
+  await expect(cleo.getByText(/We are reviewing this transfer/)).toBeVisible();
+  const id = new URL(cleo.url()).pathname.split("/").at(-1) as string;
   const risk = await enter(browser, "risk", "operations");
   await risk.getByRole("row").filter({ hasText: id }).getByRole("link").click();
   await expect(risk.getByRole("heading", { name: "Why it was stopped" })).toBeVisible();
   await accessible(risk);
   await risk.getByRole("button", { name: "Approve" }).click();
   await decide(risk, "Approve", "Called the customer");
-  await expect(ana.getByRole("status").getByText("Completed")).toBeVisible();
+  await expect(cleo.getByRole("status").getByText("Completed")).toBeVisible();
 });
 
 test("UC-08 and UC-09: ledger, reconciliation and booking", async ({ browser }) => {
@@ -97,9 +97,9 @@ test("each role sees its own views, and the API refuses the others", async ({ br
   await expect(operator.getByRole("link", { name: "Ledger" })).toHaveCount(0);
   await operator.goto(`${SITE.operations}/ledger`);
   await expect(operator.getByRole("heading", { name: "Page not found" })).toBeVisible();
-  const ana = await enter(browser, "ana", "admin");
-  await expect(ana.getByRole("heading", { name: "No access" })).toBeVisible();
-  const status = await ana.evaluate(async () => {
+  const cleo = await enter(browser, "cleo", "admin");
+  await expect(cleo.getByRole("heading", { name: "No access" })).toBeVisible();
+  const status = await cleo.evaluate(async () => {
     const { access_token } = await (await fetch("/api/v1/auth/refresh", { method: "POST" })).json();
     const get = async (path: string) => (await fetch(path, { headers: { Authorization: `Bearer ${access_token}` } })).status;
     return [await get("/api/v1/admin/users"), await get("/api/v1/ledger/trial-balance"), await get("/api/v1/risk/reviews"), await get("/api/v1/ops/metrics"), await get("/api/v1/audit")];
@@ -118,7 +118,7 @@ test("security headers and paths that must not exist", async ({ request, browser
   }
   for (const path of ["/internal/v1/holds", "/api/v2/users", "/api", "/.well-known/jwks.json", "/dtps-reports", "/assets/none.js"]) expect((await request.get(SITE.customer + path)).status()).toBe(404);
   expect((await request.post(SITE.customer)).status()).toBe(404);
-  const page = await enter(browser, "ana", "customer");
+  const page = await enter(browser, "cleo", "customer");
   const cookies = await page.context().cookies();
   expect(cookies.map((c) => [c.name, c.httpOnly, c.secure, c.sameSite])).toEqual([["dtps_refresh", true, true, "Strict"]]);
   expect(await page.evaluate(() => JSON.stringify([{ ...localStorage }, { ...sessionStorage }]))).toBe("[{},{}]");

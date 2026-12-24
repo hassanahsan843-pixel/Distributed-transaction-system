@@ -36,6 +36,7 @@ async def test_every_account_activates_once() -> None:
             return True if kill_rounds() >= rounds else None
 
         for number in range(8):  # new work before each of the 8 rounds of kills
+            await reset_limits()  # requests that are repeated during a crash count too
             for person in people:
                 opened.append((await person.open_account())["id"])
             await until(partial(killed, number + 1), 120)

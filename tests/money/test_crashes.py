@@ -84,7 +84,8 @@ async def test_unreliable_network(bank: Bank) -> None:
     a, b = await bank.account("100.00"), await bank.account()
     counter = iter(range(10**6))
     faults = [None, "lose_answer", None, "lose_request", "lose_answer", None]
-    bank.network.fault = lambda _: faults[next(counter) % len(faults)]
+    # Without an answer about risk, a first transfer to somebody rightly waits for a person (FR-08.6, test_reviews.py)
+    bank.network.fault = lambda request: None if request.url.host == "risk" else faults[next(counter) % len(faults)]
     breaker_off(bank)
     sent = await asyncio.gather(*(bank.transfer(a, b, "7.00") for _ in range(16)))
     await bank.settle(workers=2)

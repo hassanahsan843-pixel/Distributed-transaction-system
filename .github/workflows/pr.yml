@@ -31,8 +31,12 @@ jobs:
       - run: docker compose run --rm --no-deps check pip-audit --skip-editable
 
   stack:
-    # The whole system from a clean checkout, tested through the gateway
+    # The whole system from a clean checkout, tested through the gateway. Each part has a system of its own
     runs-on: ubuntu-24.04
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [e2e, recovery test_account_opening.py, recovery test_transfers.py, recovery test_events.py, recovery test_risk.py]
     timeout-minutes: 25
     env:
       COMPOSE_FILE: docker-compose.yml
@@ -43,10 +47,7 @@ jobs:
         with: { persist-credentials: false }
       - run: docker compose --profile core --profile obs up -d --wait
       - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
-      - run: scripts/e2e.sh e2e
-      - run: scripts/e2e.sh recovery test_account_opening.py
-      - run: scripts/e2e.sh recovery test_transfers.py
-      - run: scripts/e2e.sh recovery test_events.py
+      - run: scripts/e2e.sh ${{ matrix.part }}
       - if: failure()
         run: docker compose --profile core logs --tail 200
 

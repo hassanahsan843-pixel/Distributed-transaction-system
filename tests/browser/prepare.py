@@ -16,6 +16,7 @@ ROLES = {
     "operator": "OPERATOR",
     "ana": None,
     "ben": None,
+    "cleo": None,
 }
 
 
@@ -31,6 +32,7 @@ async def main() -> None:
         accounts = {
             "ana": await funded_account(people["ana"], finance, "9000.00"),
             "ben": await funded_account(people["ben"], finance, "10.00"),
+            "cleo": await funded_account(people["cleo"], finance, "9000.00"),
         }
         numbers = {
             n: (await people[n].get(f"/api/v1/accounts/{a}")).json()["account_number"] for n, a in accounts.items()
