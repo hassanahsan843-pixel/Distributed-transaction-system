@@ -3,7 +3,7 @@ name: Checks
 on:
   pull_request:
   push:
-    branches: [main]
+    branches: [main, "feat/**"]
 
 permissions:
   contents: read
@@ -57,6 +57,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker compose run --rm --no-deps web
+      - run: apps/run.sh install
+      - run: apps/run.sh check
+
+  browser:
+    # The web applications in a real browser, on a system from a clean checkout
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    env:
+      COMPOSE_FILE: docker-compose.yml
+      COMPOSE_ENV_FILES: ""
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
+      - run: apps/run.sh install
+      - run: scripts/browser.sh
+      - if: failure()
+        run: docker compose --profile core logs --tail 100
 
   ml:
     runs-on: ubuntu-24.04

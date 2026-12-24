@@ -1,4 +1,4 @@
-"""Creates people for one browser run and prints them as JSON. Browsers can read neither secrets nor the test mail server."""
+"""Creates people for one browser run, as JSON. Browsers can read neither secrets nor the test mail server."""
 
 import asyncio
 import json
@@ -27,14 +27,18 @@ async def main() -> None:
             "ana": await funded_account(people["ana"], finance, "9000.00"),
             "ben": await funded_account(people["ben"], finance, "10.00"),
         }
-        numbers = {n: (await people[n].get(f"/api/v1/accounts/{a}")).json()["account_number"] for n, a in accounts.items()}
+        numbers = {
+            n: (await people[n].get(f"/api/v1/accounts/{a}")).json()["account_number"] for n, a in accounts.items()
+        }
     await reset_limits()
     print(
-        json.dumps({
-            "people": {n: {"email": p.email, "password": p.password, "id": p.id} for n, p in people.items()},
-            "accounts": accounts,
-            "numbers": numbers,
-        })
+        json.dumps(
+            {
+                "people": {n: {"email": p.email, "password": p.password, "id": p.id} for n, p in people.items()},
+                "accounts": accounts,
+                "numbers": numbers,
+            }
+        )
     )
 
 

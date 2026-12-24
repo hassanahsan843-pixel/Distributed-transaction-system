@@ -17,6 +17,5 @@ docker start -a "$name-people" > "$work/people.json"
 gateway=$(docker compose --profile core ps -q gateway)
 docker create --name "$name" --network "container:$gateway" -m 3g --cpus 4 --shm-size 1g -v dtps_web_modules:/node_modules:ro \
   -w /run "$image" sh -c "ln -s /node_modules /run/node_modules; node node_modules/@playwright/test/cli.js test ${1:+-g '$1'}" >/dev/null
-tar -cf - -C apps playwright.config.ts journeys package.json | docker cp -q - "$name:/run"
-docker cp -q "$work" "$name:/work"
+tar -cf - -C "$PWD/apps" playwright.config.ts journeys package.json -C "$work" people.json | docker cp -q - "$name:/run"
 docker start -a "$name"

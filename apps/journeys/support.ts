@@ -3,7 +3,7 @@ import { type Browser, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
 type Name = "admin" | "admin2" | "finance" | "finance2" | "risk" | "auditor" | "operator" | "ana" | "ben";
-export const world = JSON.parse(readFileSync("/work/people.json", "utf-8")) as {
+export const world = JSON.parse(readFileSync("/run/people.json", "utf-8")) as {
   people: Record<Name, { email: string; password: string; id: string }>;
   accounts: Record<"ana" | "ben", string>;
   numbers: Record<"ana" | "ben", string>;

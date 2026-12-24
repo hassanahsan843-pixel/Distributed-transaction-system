@@ -9,7 +9,9 @@ export MSYS_NO_PATHCONV=1
 image=$(sed -n 's/^NODE_IMAGE=//p' infrastructure/docker/images.env)
 stamp='cat package.json pnpm-lock.yaml | sha256sum'
 if [ "${1:-check}" = install ]; then
-  command="npm install --global --silent pnpm@12.30.1 && pnpm install --no-frozen-lockfile --store-dir /pnpm-store && $stamp > node_modules/.stamp"
+  frozen=--no-frozen-lockfile; [ -z "${CI:-}" ] || frozen=--frozen-lockfile
+  # On GitHub, a lockfile that does not match is an error and is not corrected
+  command="npm install --global --silent pnpm@12.30.1 && pnpm install $frozen --store-dir /pnpm-store && $stamp > node_modules/.stamp"
 else
   command="[ \"\$($stamp)\" = \"\$(cat node_modules/.stamp 2>/dev/null)\" ] || { echo 'The packages do not match pnpm-lock.yaml. Run apps/run.sh install'; exit 1; }
     pids=; for s in ${*:-check}; do npm run --silent \$s & pids=\"\$pids \$!\"; done
