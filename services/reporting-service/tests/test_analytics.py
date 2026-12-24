@@ -8,14 +8,16 @@ from decimal import Decimal
 from typing import Any
 
 import pytest
+from bank import opened
 from dtps_kit.consumer import Envelope
 from dtps_kit.ids import encode, new_id
+from invariants import check_reporting
 from reporting_service import rebuild
 from reporting_service.analytics import Analytics
 from reporting_service.documents import Documents
 from reporting_service.main import service
 from reporting_service.projections import HANDLERS
-from support import STORAGE, Running, example, running, signed_in
+from support import STORAGE, Running, example, plain_url, running, signed_in
 
 OPERATOR = signed_in("OPERATOR")
 
@@ -241,3 +243,23 @@ async def test_risk_report(app: Running) -> None:
         ["INLINE", "reason", "UNUSUAL_TIME", "1"],
     ]
     assert file.data_as_of == at
+
+
+@pytest.mark.docker
+async def test_the_comparison_with_the_source_finds_what_is_missing_and_wrong(app: Running) -> None:
+    async with opened() as bank:
+        a, b = await bank.account(), await bank.account()
+        deposit = {"account_id": a, "amount": "50.00", "currency": "USD", "external_reference": "R-1"}
+        assert (await bank.finance("deposits", deposit | {"reason": "Opening deposit"})).status_code == 202
+        await bank.settle()
+        await bank.transfer(a, b, "20.00")
+        await bank.transfer(b, a, "900.00")
+        await bank.settle()
+        await app.receive(*await bank.transactions.events())
+        await cases(app).refresh()
+        urls = plain_url(bank.transactions, "owner"), plain_url(app, "owner")
+        assert await asyncio.to_thread(check_reporting, *urls) == []
+        await app.change("DELETE FROM fact_transactions WHERE status = 'REJECTED'")
+        await app.change("UPDATE rollup_minute SET completed_value = 0")
+        found = {v.invariant for v in await asyncio.to_thread(check_reporting, *urls)}
+        assert found == {"FR-16 the read model has every transaction", "FR-16 aggregates equal a direct count"}

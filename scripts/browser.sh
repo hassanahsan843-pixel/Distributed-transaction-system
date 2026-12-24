@@ -8,8 +8,8 @@ name=dtps-browser-$$
 work=$(mktemp -d)
 trap 'docker rm -f "$name" "$name-people" >/dev/null 2>&1 || true; rm -rf "$work"' EXIT
 
-docker create --name "$name-people" --network dtps_internal -m 384m -v dtps_secrets:/secrets:ro -e PYTHONPATH=/workspace/tests dtps-dev:local python tests/browser/prepare.py >/dev/null
-git ls-files -z --cached --others --exclude-standard tests | xargs -0 tar -cf - | docker cp -q - "$name-people:/workspace"
+docker create --name "$name-people" --network dtps_internal -m 384m -v dtps_secrets:/secrets:ro -e PYTHONPATH=/workspace/tests:/workspace/tools/invariant-checker dtps-dev:local python tests/browser/prepare.py >/dev/null
+git ls-files -z --cached --others --exclude-standard tests tools/invariant-checker | xargs -0 tar -cf - | docker cp -q - "$name-people:/workspace"
 docker network connect dtps_edge "$name-people"
 docker start -a "$name-people" > "$work/people.json"
 

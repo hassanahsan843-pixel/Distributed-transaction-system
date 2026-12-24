@@ -176,10 +176,11 @@ def check_reporting(transaction_url: str, reporting_url: str) -> list[Violation]
         r.bucket: tuple(r)[1:]
         for r in _rows(
             transaction_url,
-            """SELECT date_trunc('minute', created_at, 'UTC') AS bucket, count(*),
-                      count(*) FILTER (WHERE status IN ('COMPLETED','REVERSED')),
-                      count(*) FILTER (WHERE status = 'REJECTED'), count(*) FILTER (WHERE status = 'FAILED'),
-                      coalesce(sum(amount) FILTER (WHERE status IN ('COMPLETED','REVERSED')), 0)
+            """SELECT date_trunc('minute', created_at, 'UTC') AS bucket, count(*) AS created,
+                      count(*) FILTER (WHERE status IN ('COMPLETED','REVERSED')) AS completed,
+                      count(*) FILTER (WHERE status = 'REJECTED') AS rejected,
+                      count(*) FILTER (WHERE status = 'FAILED') AS failed,
+                      coalesce(sum(amount) FILTER (WHERE status IN ('COMPLETED','REVERSED')), 0) AS value
                  FROM transactions GROUP BY 1""",
         )
     }
@@ -187,8 +188,9 @@ def check_reporting(transaction_url: str, reporting_url: str) -> list[Violation]
         r.bucket: tuple(r)[1:]
         for r in _rows(
             reporting_url,
-            """SELECT bucket, sum(created_count), sum(completed_count), sum(rejected_count), sum(failed_count),
-                      sum(completed_value) FROM rollup_minute GROUP BY 1""",
+            """SELECT bucket, sum(created_count) AS created, sum(completed_count) AS completed,
+                      sum(rejected_count) AS rejected, sum(failed_count) AS failed, sum(completed_value) AS value
+                 FROM rollup_minute GROUP BY 1""",
         )
     }
     return found + [
