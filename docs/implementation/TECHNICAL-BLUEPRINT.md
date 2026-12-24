@@ -1496,6 +1496,7 @@ The features come from Risk's own event-fed tables, which can lag by a few secon
 |---|---|
 | Timeout | Per call, C4 section 5.1. The caller's remaining time is passed on and never exceeded |
 | Retry | Only on unknown or `503` results of idempotent calls; full jitter; at most 10% extra calls (retry budget) |
+| Right recipient | Each request names its service in `X-DTPS-Service`; the gateway overwrites the value of a client. After a restart, the address of one service can belong to another while callers still use it. A service that is not meant does nothing and answers `503`, because a `404` would look like a final refusal and end the use of the idempotency key. Checked by `scripts/swap.sh` |
 | Circuit breaker | Opens at 50% failures over 20 calls in 10 s; tries again after 15 s with 3 calls |
 | Bulkhead | Separate pool per dependency: 20 connections, 50 waiting |
 | Load shedding | API refuses with `503` when its queue or the open-saga count (default 5,000) is over the limit |
@@ -1631,6 +1632,7 @@ k6 generates load with an open model (fixed arrival rate), so slow responses do 
 | Kill a pod or container | `kubectl delete pod`, `docker kill` |
 | Pause consumers | `docker pause`, scale to zero |
 | Disconnect a database, delay, time out | Toxiproxy between service and dependency |
+| Exchange the addresses of two services | `scripts/swap.sh` |
 | Duplicate or reorder events | Test tool that republishes recorded events |
 | Notification provider down | Toxiproxy on SMTP |
 | Broker failure | Stop one of three brokers in the Kubernetes profile |
@@ -1837,8 +1839,7 @@ Multi-stage build with `uv sync --locked`; slim runtime image; user ID 10001; re
 
 | Profile | Contents | Memory target |
 |---|---|---|
-| `core` | PostgreSQL, Kafka (1 broker), Redis, Envoy, all services, object storage, Mailpit | 6 GB |
-| `full` | `core` + web apps | 8 GB |
+| `core` | PostgreSQL, Kafka (1 broker), Redis, Envoy, all services, web apps, object storage, Mailpit, Prometheus | 6 GB |
 | `obs` | Collector, Prometheus, Grafana, Loki, Tempo, Alertmanager | +2 GB |
 | `ml` | MLflow, training jobs | +3 GB |
 | `chaos` | Toxiproxy | +0.1 GB |

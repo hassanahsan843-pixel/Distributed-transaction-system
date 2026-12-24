@@ -123,10 +123,15 @@ TOO_LARGE = ApiError(413, "BODY_TOO_LARGE", "The request is too large")
 
 
 class Edge:
-    """Correlation ID, body limit, metrics and one log line for each request."""
+    """Correlation ID, body limit, metrics and one log line for each request.
 
-    def __init__(self, app: ASGIApp) -> None:
-        self._app = app
+    Callers name the service they mean. After a restart, the address of one service can belong to another one while
+    callers still use it. A 404 from the wrong service would look like a final refusal, so the answer is 503, which
+    everybody repeats with the same key.
+    """
+
+    def __init__(self, app: ASGIApp, name: str) -> None:
+        self._app, self._name = app, name.removesuffix("-service").encode()
 
     async def __call__(self, scope: Scope, receive: Receive, send: Send) -> None:
         if scope["type"] != "http" or scope["path"].startswith(("/health/", "/metrics")):
@@ -159,6 +164,11 @@ class Edge:
             await send(message)
 
         try:
+            meant = headers.get(b"x-dtps-service", self._name).removesuffix(b"-service")
+            if meant != self._name:
+                log.warning("request for another service", extra={"code": meant.decode("latin-1")[:40]})
+                await problem(unavailable())(scope, receive, outgoing)
+                return
             with contextlib.suppress(_BodyTooLarge):
                 await self._app(scope, limited, outgoing)
             if size > MAX_BODY and not begun:
@@ -241,6 +251,6 @@ def create_app(
     app.add_exception_handler(HTTPException, _http_error)
     for dependency in (DBAPIError, PoolTimeout, UnknownOutcome):
         app.add_exception_handler(dependency, _dependency_error)
-    app.add_middleware(Edge)
+    app.add_middleware(Edge, name=title)
     FastAPIInstrumentor.instrument_app(app, excluded_urls="health/.*,metrics")
     return app

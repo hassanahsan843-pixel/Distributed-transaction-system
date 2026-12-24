@@ -104,8 +104,18 @@ test("UC-01: registration and entry pages", async ({ page }) => {
   await page.goto(`${SITE.customer}/verify-email#token=not-a-real-token-but-long-enough-to-be-sent`);
   await expect(page).not.toHaveURL(/token/);
   await page.getByRole("button", { name: "Confirm" }).click();
-  await expect(page.getByRole("alert")).toBeVisible();
+  await expect(page.getByRole("alert")).toHaveText("This link is not valid any more. Ask for a new one.");
   await accessible(page);
+});
+
+test("UC-01: the link of the email opens the way to the first sign-in", async ({ page }) => {
+  await page.goto(`${SITE.customer}/verify-email#token=${world.eve.token}`);
+  await page.getByRole("button", { name: "Confirm" }).click();
+  await page.getByRole("link", { name: "Sign in" }).first().click();
+  await page.getByLabel("Email").fill(world.eve.email);
+  await page.getByLabel("Password").fill(world.eve.password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("heading", { name: "Accounts", level: 1 })).toBeVisible();
 });
 
 test("the keyboard is enough to send money", async ({ browser }) => {

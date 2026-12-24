@@ -101,6 +101,9 @@ static_resources:
                     # Overwrites a value sent by a client, so services can trust it
                     - header: { key: x-client-ip, value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%" }
                       append_action: OVERWRITE_IF_EXISTS_OR_ADD
+                    # A service refuses what is meant for another one, for the moments when addresses change
+                    - header: { key: x-dtps-service, value: "%UPSTREAM_CLUSTER%" }
+                      append_action: OVERWRITE_IF_EXISTS_OR_ADD
                   response_headers_to_add:
                     - header: { key: strict-transport-security, value: max-age=31536000 }
                       append_action: OVERWRITE_IF_EXISTS_OR_ADD

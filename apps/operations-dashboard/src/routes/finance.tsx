@@ -49,12 +49,14 @@ const amountOf = (text: string) => {
 /** Values that did not change keep their key, so a repeated request books once. */
 function useKey() {
   const [last, setLast] = useState({ values: "", key: "" });
-  return (values: object) => {
+  const keyFor = (values: object) => {
     const text = JSON.stringify(values);
     const key = last.values === text ? last.key : crypto.randomUUID();
     setLast({ values: text, key });
     return key;
   };
+  /** After a success, the same values again are a new booking. */
+  return [keyFor, () => setLast({ values: "", key: "" })] as const;
 }
 
 export function Booking() {
@@ -62,19 +64,20 @@ export function Booking() {
 }
 
 function Deposit() {
-  const keyFor = useKey();
+  const [keyFor, renew] = useKey();
   const [done, setDone] = useState<{ id: string; waits: boolean }>();
   const form = useForm(async ({ account_id = "", amount = "", external_reference = "", reason = "" }) => {
     setDone(undefined);
     const body = { account_id: account_id.trim(), amount: amountOf(amount), currency: "USD" as const, external_reference: external_reference.trim(), reason: reason.trim() };
     const answer = await data(api.POST("/api/v1/deposits", { params: { header: { "Idempotency-Key": keyFor(body) } }, body }));
+    renew();
     setDone({ id: answer.id, waits: "requested_by" in answer });
-  });
+  }, { clear: true });
   return (
     <Panel title="Deposit">
       <form onSubmit={form.onSubmit} className="grid gap-4">
         {form.problem}
-        {done && <Notice tone="good">{done.waits ? "Another person in Finance must approve this deposit." : <Link className="underline" to={`/transactions/${done.id}`}>Show the deposit</Link>}</Notice>}
+        {done && <Notice tone="good">{done.waits ? "Another person in Finance must approve this deposit." : <Link className="underline" to={`/transactions/${done.id}`}>The deposit is booked. Show it</Link>}</Notice>}
         <Input label="Account ID" name="account_id" required autoComplete="off" error={form.fields.account_id} />
         <Input label="Amount in USD" name="amount" inputMode="decimal" required autoComplete="off" error={form.fields.amount} />
         <Input label="Reference of the incoming payment" hint="Each reference can be booked once." name="external_reference" required autoComplete="off" error={form.fields.external_reference} />
@@ -86,14 +89,15 @@ function Deposit() {
 }
 
 function Adjustment() {
-  const keyFor = useKey();
+  const [keyFor, renew] = useKey();
   const [done, setDone] = useState(false);
   const form = useForm(async ({ account_id = "", amount = "", direction = "", reason = "" }) => {
     setDone(false);
     const body = { account_id: account_id.trim(), direction: direction as "CREDIT_CUSTOMER", amount: amountOf(amount), currency: "USD" as const, reason: reason.trim() };
     await data(api.POST("/api/v1/adjustments", { params: { header: { "Idempotency-Key": keyFor(body) } }, body }));
+    renew();
     setDone(true);
-  });
+  }, { clear: true });
   return (
     <Panel title="Adjustment">
       <form onSubmit={form.onSubmit} className="grid gap-4">

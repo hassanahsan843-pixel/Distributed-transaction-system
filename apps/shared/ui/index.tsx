@@ -1,6 +1,6 @@
 import { type ButtonHTMLAttributes, type FormEvent, type InputHTMLAttributes, type ReactNode, type SelectHTMLAttributes, useEffect, useId, useRef, useState } from "react";
 import { ApiError } from "@shared/api-client/index.ts";
-import { formatMoney } from "@shared/money/index.ts";
+import { formatMoney, formatTime } from "@shared/money/index.ts";
 
 const box = "min-h-11 w-full rounded-md border border-edge bg-sheet px-3 text-base text-ink aria-invalid:border-bad";
 const looks = {
@@ -95,6 +95,20 @@ export function Status({ value }: { value: string }) {
   const still = ["CANCELLED", "EXPIRED", "CLOSED", "REVERSED", "ACCEPTED"];
   const [mark, colour] = good.includes(value) ? ["✓", "text-good"] : bad.includes(value) ? ["✕", "text-bad"] : still.includes(value) ? ["–", "text-soft"] : ["…", "text-warn"];
   return <span className={`inline-flex gap-1.5 font-medium whitespace-nowrap ${colour}`}><span aria-hidden>{mark}</span>{words(value)}</span>;
+}
+
+/** The way of a transaction. Only the last state is the present one. */
+export function Progress({ steps }: { steps: { status?: unknown; changed_at?: unknown }[] }) {
+  return (
+    <ol className="grid gap-2">
+      {steps.map((step, i) => (
+        <li key={i} className="flex flex-wrap justify-between gap-3">
+          {i === steps.length - 1 ? <Status value={String(step.status)} /> : <span className="inline-flex gap-1.5"><span aria-hidden>✓</span>{words(String(step.status))}</span>}
+          <span className="text-soft">{formatTime(String(step.changed_at))}</span>
+        </li>
+      ))}
+    </ol>
+  );
 }
 
 export function words(code: string): string {

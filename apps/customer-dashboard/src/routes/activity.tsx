@@ -3,7 +3,7 @@ import { useEffect, useState } from "react";
 import { Link, useParams, useSearchParams } from "react-router";
 import { api, data, type Schemas } from "@shared/api-client/index.ts";
 import { formatTime } from "@shared/money/index.ts";
-import { Button, Facts, Money, Notice, Page, Panel, ReasonDialog, Select, Status, Table, View, words } from "@shared/ui/index.tsx";
+import { Button, Facts, Money, Notice, Page, Progress, Panel, ReasonDialog, Select, Status, Table, View, words } from "@shared/ui/index.tsx";
 import { List } from "@shared/ui/shell.tsx";
 import { FINAL, pollEvery, reasonOf } from "@shared/ui/transaction.tsx";
 import { useAccounts } from "./accounts.tsx";
@@ -35,6 +35,13 @@ export function Activity() {
   );
 }
 
+/** An own account by its name. Of other people, the bank shows only the ID of the account. */
+function Side({ id }: { id: string }) {
+  const own = useQuery({ queryKey: ["accounts", "names"], queryFn: () => data(api.GET("/api/v1/accounts", { params: { query: { limit: 100 } } })) });
+  const found = own.data?.items.find((a) => a.id === id);
+  return found ? <Link className="underline" to={`/accounts/${id}`}>{found.display_name}</Link> : <span className="font-mono text-sm break-all">{id}</span>;
+}
+
 export function TransactionPage() {
   const { id = "" } = useParams();
   const cache = useQueryClient();
@@ -53,10 +60,10 @@ export function TransactionPage() {
             <p role="status" className="text-lg"><Status value={t.status} /></p>
             {t.status === "UNDER_REVIEW" && <Notice>We are reviewing this transfer. The money is held in your account until then, for 24 hours at most.</Notice>}
             {t.reason_code && <p>{reasonOf(t.reason_code)}</p>}
-            <Facts items={[["Message", t.description ?? "None"], ["Started", formatTime(t.created_at)], ...(t.completed_at ? [["Completed", formatTime(t.completed_at)] as [string, string]] : []), ["Reference", <span key="r" className="font-mono text-sm">{t.id}</span>],
+            <Facts items={[["From", <Side key="f" id={t.source_account_id} />], ["To", <Side key="t" id={t.destination_account_id} />], ["Message", t.description ?? "None"], ["Started", formatTime(t.created_at)], ...(t.completed_at ? [["Completed", formatTime(t.completed_at)] as [string, string]] : []), ["Reference", <span key="r" className="font-mono text-sm">{t.id}</span>],
               ...(t.reversal_transaction_id ? [["Reversed by", <Link key="v" className="underline" to={`/transactions/${t.reversal_transaction_id}`}>This transaction</Link>] as [string, React.ReactNode]] : [])]} />
           </Panel>
-          <Panel title="Progress"><ol className="grid gap-2">{t.status_history.map((h, i) => <li key={i} className="flex flex-wrap justify-between gap-3"><Status value={String(h.status)} /><span className="text-soft">{formatTime(String(h.changed_at))}</span></li>)}</ol></Panel>
+          <Panel title="Progress"><Progress steps={t.status_history} /></Panel>
         </>
       )}</View>
       <ReasonDialog open={cancelling} title="Cancel this transfer?" summary="The money that is held for it becomes available again." action="Cancel the transfer" danger onClose={() => setCancelling(false)}

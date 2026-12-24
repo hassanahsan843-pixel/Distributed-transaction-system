@@ -45,17 +45,19 @@ export function Alone({ children }: { children: ReactNode }) {
 }
 
 /** Runs the request of a form once at a time and shows what the server says about each field. */
-export function useForm(submit: (values: Record<string, string>) => Promise<unknown>) {
+/** With `clear`, a form that succeeded becomes empty, so that nobody submits it twice by accident. */
+export function useForm(submit: (values: Record<string, string>) => Promise<unknown>, { clear = false } = {}) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<ApiError | string>();
   const fields = error instanceof ApiError ? error.fields : {};
   async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (busy) return;
-    const values = Object.fromEntries([...new FormData(event.currentTarget)].map(([k, v]) => [k, String(v)]));
+    const element = event.currentTarget;
+    const values = Object.fromEntries([...new FormData(element)].map(([k, v]) => [k, String(v)]));
     setBusy(true);
     setError(undefined);
-    try { await submit(values); } catch (failure) { setError(failure instanceof ApiError ? failure : failure instanceof Error ? failure.message : explain(failure)); } finally { setBusy(false); }
+    try { await submit(values); if (clear) element.reset(); } catch (failure) { setError(failure instanceof ApiError ? failure : failure instanceof Error ? failure.message : explain(failure)); } finally { setBusy(false); }
   }
   const message = error ? (typeof error === "string" ? error : Object.keys(fields).length ? "Check the marked fields." : explain(error)) : undefined;
   return { busy, fields, onSubmit: (e: FormEvent<HTMLFormElement>) => void onSubmit(e), problem: message ? <Notice tone="bad">{message}</Notice> : null };

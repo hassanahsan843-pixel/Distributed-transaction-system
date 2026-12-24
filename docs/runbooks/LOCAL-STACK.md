@@ -43,6 +43,7 @@ Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources
 | `scripts/check.sh` | Service, security, kit and specification tests, in parallel, on their own PostgreSQL, Kafka and Redis |
 | `apps/run.sh check` | Types, unit and page tests, and build of the web applications. `apps/run.sh install` once before |
 | `scripts/browser.sh` | The web applications in a real browser, with accessibility checks |
+| `scripts/swap.sh` | Two services restart with exchanged addresses. The wrong service must not answer |
 | `scripts/e2e.sh e2e` | Use cases through the gateway of the running stack |
 | `scripts/e2e.sh recovery test_account_opening.py` | Opens accounts while processes are killed |
 | `scripts/e2e.sh recovery test_transfers.py` | 100 transfers while APIs, workers and PostgreSQL are killed, then all invariants |

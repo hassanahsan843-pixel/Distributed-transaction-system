@@ -106,6 +106,7 @@ class ServiceClient:
                 headers = {
                     "Authorization": f"Bearer {await self._tokens.get(self._audience, scope)}",
                     "X-Correlation-ID": str(correlation_id()),
+                    "X-DTPS-Service": self._audience,
                 }
                 async with asyncio.timeout(within):
                     response = await self._http.request(method, self._base + path, json=json, headers=headers)

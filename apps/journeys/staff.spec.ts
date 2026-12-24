@@ -17,8 +17,11 @@ test("UC-07: one person requests a reversal, another approves it", async ({ brow
   const checker = await enter(browser, "finance2", "operations", "/approvals");
   await panel(checker).getByRole("button", { name: "Approve" }).click();
   await decide(checker, "Approve", "Confirmed by phone");
-  await cleo.reload();
-  await expect(cleo.getByRole("status").getByText("Reversed")).toBeVisible();
+  // The page of a completed transfer does not ask again by itself, and the reversal takes a moment
+  await expect(async () => {
+    await cleo.reload();
+    await expect(cleo.getByRole("status").getByText("Reversed")).toBeVisible({ timeout: 2000 });
+  }).toPass({ timeout: 20_000 });
 });
 
 test("UC-06: an analyst approves a transfer that was stopped", async ({ browser }) => {
@@ -54,7 +57,8 @@ test("UC-08 and UC-09: ledger, reconciliation and booking", async ({ browser }) 
   await deposit.getByLabel("Reference of the incoming payment").fill(`browser-${Date.now()}`);
   await deposit.getByLabel("Reason").fill("Browser test");
   await deposit.getByRole("button", { name: "Book deposit" }).click();
-  await expect(deposit.getByRole("link", { name: "Show the deposit" })).toBeVisible();
+  await expect(deposit.getByRole("link", { name: "The deposit is booked. Show it" })).toBeVisible();
+  await expect(deposit.getByLabel("Amount in USD")).toHaveValue("");
   await accessible(page);
   for (const name of ["Discrepancies", "Reports", "Transactions"]) {
     await page.getByRole("link", { name, exact: true }).click();
@@ -63,7 +67,44 @@ test("UC-08 and UC-09: ledger, reconciliation and booking", async ({ browser }) 
   }
 });
 
-test("UC-10: an administrator suspends a user and changes limits with a second person", async ({ browser }) => {
+test("UC-10: a suspended account sends nothing, its owner is told, and the user can be suspended too", async ({ browser }) => {
+  const dora = await enter(browser, "dora", "customer");
+  await fillTransfer(dora, "5", "Before the suspension was known");
+  const page = await enter(browser, "admin", "admin", `/accounts/${world.accounts.dora}`);
+  await page.getByRole("button", { name: "Suspend" }).click();
+  await decide(page, "Suspend", "Reported as stolen");
+  await expect(page.getByRole("button", { name: "Reactivate" })).toBeVisible();
+  await expect(page.getByText("Suspended").first()).toBeVisible();
+  await dora.getByRole("button", { name: "Send $5.00" }).click();
+  await expect(dora.getByText("The account is not active.")).toBeVisible();
+  await expect(async () => {
+    await dora.goto(`${SITE.customer}/messages`);
+    await expect(dora.getByText(/suspended/i).first()).toBeVisible({ timeout: 3000 });
+  }).toPass();
+  await page.goto(`${SITE.admin}/users/${world.people.dora.id}`);
+  await page.getByRole("button", { name: "Suspend" }).click();
+  await decide(page, "Suspend", "Reported as stolen");
+  await expect(page.getByRole("button", { name: "Reactivate" })).toBeVisible();
+  await dora.reload();
+  await expect(dora.getByRole("heading", { name: "Sign in" })).toBeVisible();
+});
+
+test("UC-09: a difference is investigated and resolved, with notes", async ({ browser }) => {
+  const page = await enter(browser, "finance2", "operations", "/discrepancies");
+  const panel = page.locator("section").filter({ hasText: world.discrepancy });
+  await panel.getByRole("button", { name: "Investigate" }).click();
+  await decide(page, "Investigate", "Comparing with the bank file");
+  await expect(panel).toHaveCount(0);
+  await page.getByLabel("Status").selectOption("INVESTIGATING");
+  await expect(panel.getByText("Comparing with the bank file")).toBeVisible();
+  await accessible(page);
+  await panel.getByRole("button", { name: "Resolve" }).click();
+  await decide(page, "Resolve", "Invented for a test");
+  await page.getByLabel("Status").selectOption("RESOLVED");
+  await expect(panel.getByText("Invented for a test")).toBeVisible();
+});
+
+test("UC-10: an administrator changes limits with a second person", async ({ browser }) => {
   const page = await enter(browser, "admin", "admin");
   await page.getByLabel("Email").fill(world.people.auditor.email);
   await page.getByRole("button", { name: "Search" }).click();
@@ -109,7 +150,9 @@ test("each role sees its own views, and the API refuses the others", async ({ br
 
 test("security headers and paths that must not exist", async ({ request, browser }) => {
   for (const site of Object.values(SITE)) {
-    const answer = await request.get(site);
+    // Only browsers always know names that end in .localhost
+    const answer = await request.get(SITE.customer, { headers: { Host: new URL(site).host } });
+    expect(await answer.text()).toContain(`<title>${{ localhost: "DTPS", admin: "DTPS Admin", operations: "DTPS Operations" }[new URL(site).hostname.split(".")[0] as string]}`);
     const headers = answer.headers();
     expect(headers["content-security-policy"]).toContain("script-src 'self'");
     expect(headers["content-security-policy"]).not.toContain("unsafe");

@@ -2,11 +2,13 @@ import AxeBuilder from "@axe-core/playwright";
 import { type Browser, expect, type Page } from "@playwright/test";
 import { readFileSync } from "node:fs";
 
-type Name = "admin" | "admin2" | "finance" | "finance2" | "risk" | "auditor" | "operator" | "ana" | "ben" | "cleo";
+type Name = "admin" | "admin2" | "finance" | "finance2" | "risk" | "auditor" | "operator" | "ana" | "ben" | "cleo" | "dora";
 export const world = JSON.parse(readFileSync("/run/people.json", "utf-8")) as {
   people: Record<Name, { email: string; password: string; id: string }>;
-  accounts: Record<"ana" | "ben" | "cleo", string>;
-  numbers: Record<"ana" | "ben" | "cleo", string>;
+  eve: { email: string; password: string; token: string };
+  discrepancy: string;
+  accounts: Record<"ana" | "ben" | "cleo" | "dora", string>;
+  numbers: Record<"ana" | "ben" | "cleo" | "dora", string>;
 };
 const PORT = 8080;
 export const SITE = { customer: `http://localhost:${PORT}`, admin: `http://admin.localhost:${PORT}`, operations: `http://operations.localhost:${PORT}` };
@@ -24,9 +26,14 @@ export async function enter(browser: Browser, name: Name, site: keyof typeof SIT
   return page;
 }
 
-/** WCAG 2.2 A and AA, in the light and the dark theme. */
+/** WCAG 2.2 A and AA, in the light and the dark theme, and without scrolling sideways on 320 pixels (1.4.10). */
 export async function accessible(page: Page): Promise<void> {
   await expect(page.getByText("Loading…")).toHaveCount(0);
+  const size = page.viewportSize();
+  await page.setViewportSize({ width: 320, height: 640 });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth), `${page.url()} is too wide for a phone`).toBeLessThanOrEqual(320);
+  await page.screenshot({ path: `/tmp/pages/phone${new URL(page.url()).pathname.replace(/[a-z]{3}_[0-9a-f]{32}/, "one").replaceAll("/", "-")}-${new URL(page.url()).host.split(/[.:]/)[0]}.png` });
+  if (size) await page.setViewportSize(size);
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();

@@ -62,7 +62,7 @@ function Limits({ account }: { account: Account }) {
     const answer = await data(api.POST("/api/v1/admin/accounts/{account_id}/limits", { params: { path: { account_id: account.id } }, body: { per_transfer_limit: one, daily_limit: day, reason } }));
     setMessage("requested_by" in answer ? "Another administrator must approve these limits before they apply." : "The new limits apply now.");
     await cache.invalidateQueries({ queryKey: ["limit-approvals"] });
-  });
+  }, { clear: true });
   return (
     <Panel title="Change limits">
       <form onSubmit={form.onSubmit} className="grid max-w-3xl gap-4 sm:grid-cols-2" noValidate>

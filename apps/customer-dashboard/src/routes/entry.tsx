@@ -1,10 +1,15 @@
 import { useState } from "react";
 import { Link } from "react-router";
-import { api, data } from "@shared/api-client/index.ts";
+import { api, ApiError, data } from "@shared/api-client/index.ts";
 import { useForm } from "@shared/auth/index.tsx";
 import { Button, Input, Notice, Page } from "@shared/ui/index.tsx";
 
 const toSignIn = <Link className="underline" to="/">Sign in</Link>;
+
+function badLink(error: unknown): never {
+  // The form has no field for the token, so an error about it needs words of its own
+  throw error instanceof ApiError && (error.status === 400 || "token" in error.fields) ? new Error("This link is not valid any more. Ask for a new one.") : error;
+}
 
 /** The link carries the token after `#`, which browsers never send to a server. It leaves the address bar at once. */
 function useToken() {
@@ -40,7 +45,7 @@ export function Verify() {
   const token = useToken();
   const [done, setDone] = useState(false);
   const [sent, setSent] = useState(false);
-  const form = useForm(async () => { await data(api.POST("/api/v1/auth/verify-email", { body: { token } })); setDone(true); });
+  const form = useForm(async () => { await data(api.POST("/api/v1/auth/verify-email", { body: { token } })).catch(badLink); setDone(true); });
   const again = useForm(async ({ email = "" }) => { await data(api.POST("/api/v1/auth/resend-verification", { body: { email } })); setSent(true); });
   if (done) return <Page title="Address confirmed"><p>You can sign in now.</p>{toSignIn}</Page>;
   return (
@@ -75,7 +80,7 @@ export function Forgot() {
 export function Reset() {
   const token = useToken();
   const [done, setDone] = useState(false);
-  const form = useForm(async ({ new_password = "" }) => { await data(api.POST("/api/v1/auth/password-reset/confirm", { body: { token, new_password } })); setDone(true); });
+  const form = useForm(async ({ new_password = "" }) => { await data(api.POST("/api/v1/auth/password-reset/confirm", { body: { token, new_password } })).catch(badLink); setDone(true); });
   if (done) return <Page title="Password changed"><p>You were signed out everywhere. Sign in with the new password.</p>{toSignIn}</Page>;
   if (!token) return <Page title="This link is not complete"><Link className="underline" to="/forgot-password">Ask for a new one</Link></Page>;
   return (
