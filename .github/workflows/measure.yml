@@ -1,0 +1,32 @@
+# Speed on a machine that does nothing else. Runs by hand, and for each push to a branch measure/...
+name: Measure
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["measure/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: measure-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  transfers:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
+      - run: nproc && free -g | head -2 && lscpu | grep "Model name"
+      # The first run warms everything up. The second one counts
+      - run: scripts/benchmark.sh 10 10
+      - name: Transfers per second, and what each container needs for them
+        run: |
+          (sleep 45; for i in 1 2 3 4 5 6 7 8; do echo "== $(date +%T)"; docker stats --no-stream --format '{{.CPUPerc}} {{.Name}} {{.MemUsage}}' | sort -rn | head -14; done) > /tmp/stats.txt &
+          scripts/benchmark.sh ${{ vars.MEASURE_RATES || '20,40,60,80,120' }} 20
+          cat /tmp/stats.txt
