@@ -17,12 +17,17 @@ OPSET = 17
 def as_onnx(model: Trained, inputs: int) -> bytes:
     if model.name == "gradient boosting":
         made = convert_lightgbm(
-            model.inner, initial_types=[("input", LightgbmInput([None, inputs]))], zipmap=False, target_opset=15
+            model.inner,
+            initial_types=[("input", LightgbmInput([None, inputs]))],
+            zipmap=False,
+            target_opset=15,
+            name="risk",
         )
     elif model.scaler is not None:  # logistic regression is a network without hidden layers
         made = _layers(model, inputs)
     else:
         made = to_onnx(model.inner, np.zeros((1, inputs), np.float32), options={"zipmap": False}, target_opset=OPSET)
+    made.graph.name = "risk"  # converters choose a random name, and the same training must give the same file
     onnx.checker.check_model(made)
     return bytes(made.SerializeToString(deterministic=True))
 

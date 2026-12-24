@@ -26,6 +26,7 @@ def test_every_model_survives_the_export(data: Data) -> None:
     names = set()
     for model in everything(data, seed=1):
         content = as_onnx(model, len(FEATURES))
+        assert content == as_onnx(model, len(FEATURES)), f"{model.name}: the same model gives the same file"
         served = Model(
             content,
             {
