@@ -1,0 +1,36 @@
+# Gate G6: 10,000 people with 20,000 accounts, then one hour of mixed load, then every count must agree.
+# Takes a few hours, so it runs by hand, and for each push to a branch gate/...
+name: Full load
+
+on:
+  workflow_dispatch:
+    inputs:
+      scale: { description: "Share of 150 requests per second, half of them transfers", default: "0.4" }
+  push:
+    branches: ["gate/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: gate-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  hour:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 350
+    env:
+      SENDERS: 2000
+      SCALE: ${{ inputs.scale || '0.4' }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
+      - run: scripts/simulate.sh seed 10000 20000
+      - run: scripts/simulate.sh load mixed "$SCALE" 1
+      - run: docker stats --no-stream && docker system df -v | grep dtps_
+        if: always()
+      - if: failure()
+        run: docker compose --profile core logs --tail 300

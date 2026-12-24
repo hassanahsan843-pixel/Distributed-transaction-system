@@ -34,3 +34,18 @@ jobs:
           for scale in 0.06 0.1 0.16 0.24; do echo "== $(date +%T) scale $scale"; scripts/simulate.sh load constant $scale 0.1; done
       - if: always()
         run: cat /tmp/stats.txt
+
+  profile:
+    # Where the processor time of a transfer goes, for each package
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml up -d --wait postgres redis
+      - run: |
+          docker run --rm --network dtps-toolchain-check_default -v "$PWD:/workspace:ro" -w /workspace \
+            -e DTPS_TEST_POSTGRES_URL=postgresql://postgres:local-check-only@postgres:5432/postgres \
+            -e PYTHONPATH="$(printf '/workspace/%s:' services/*/src shared/dtps-kit/src tools/invariant-checker tests)" \
+            dtps-dev:local python tests/performance/profile_transfers.py
