@@ -8,7 +8,7 @@ from typing import Any
 import numpy as np
 import pyarrow.parquet as pq
 import pytest
-from generate import PROFILES, SCENARIOS, SHARES, Parameters, write
+from generate import PROFILES, SCENARIOS, SHARES, Parameters, live, write
 
 SMALL = Parameters(users=1500, accounts=3000, days=90)
 
@@ -91,3 +91,15 @@ def test_people_and_fraud_are_as_described(made: tuple[Path, dict[str, Any]]) ->
     top = paid & (amount > np.quantile(amount[paid], 0.99))
     assert fraud[top].mean() < 0.5
     assert top[fraud].mean() < 0.5
+
+
+def test_people_for_the_running_platform() -> None:
+    first = live(SMALL)
+    assert first == live(SMALL)
+    people = first["people"]
+    accounts = [int(a) for p in people for a in p["accounts"]]
+    assert sorted(accounts) == list(range(SMALL.accounts))
+    assert all(str(n) in p["accounts"] for n, p in enumerate(people)), "a person's first account has their number"
+    # A deposit above 10,000.00 would wait for a second person
+    assert all(0 < float(amount) <= 10_000 for p in people for amount in p["accounts"].values())
+    assert all(n not in p["regulars"] for n, p in enumerate(people))

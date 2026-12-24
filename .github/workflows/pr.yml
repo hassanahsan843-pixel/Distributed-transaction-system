@@ -51,6 +51,26 @@ jobs:
       - if: failure()
         run: docker compose --profile core logs --tail 200
 
+  load:
+    # A small world with a short load of the shapes that look for double payments, and then the judgement of gate G6
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    env:
+      COMPOSE_FILE: docker-compose.yml
+      COMPOSE_ENV_FILES: ""
+      SENDERS: 100
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
+      - run: scripts/simulate.sh seed 200
+      - run: scripts/simulate.sh load retry 0.1 0.1
+      - run: scripts/simulate.sh load hot 0.1 0.1
+      - run: scripts/simulate.sh load mixed 0.2 0.017
+      - if: failure()
+        run: docker compose --profile core logs --tail 200
+
   web:
     runs-on: ubuntu-24.04
     timeout-minutes: 15

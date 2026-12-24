@@ -369,13 +369,39 @@ def write(given: Parameters, out: Path) -> dict[str, Any]:
     return manifest
 
 
+def live(given: Parameters) -> dict[str, Any]:
+    """The same people for the running platform, which gives out its own IDs and does not accept old dates (9.2)."""
+    bank = Bank(given)
+    rng = np.random.default_rng([given.seed, 9])
+    deposits = np.minimum(cents(rng.lognormal(np.log(600), 0.9, given.accounts)), 1_000_000)  # more needs an approval
+    owned: list[list[int]] = [[] for _ in range(given.users)]
+    for account, person in enumerate(bank.owner.tolist()):
+        owned[person].append(account)
+    people = [
+        {
+            "profile": PROFILES[kind],
+            "accounts": {str(a): f"{deposits[a] / 100:.2f}" for a in owned[n]},
+            "regulars": [r for r in dict.fromkeys(bank.regulars[n].tolist()) if r != n],
+            "weight": round(float(RATE[kind] * bank.activity[n]), 4),
+            "median": float(MEDIAN[kind]),
+            "spread": float(SPREAD[kind]),
+        }
+        for n, kind in enumerate(bank.profile.tolist())
+    ]
+    return {"parameters": asdict(given), "people": people}
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--out", type=Path, required=True)
+    parser.add_argument("--out", type=Path, required=True, help="a folder, or with --live a file")
+    parser.add_argument("--live", action="store_true", help="only the people, for tools/simulator/live.py")
     for name, value in asdict(Parameters()).items():
         parser.add_argument(f"--{name.replace('_', '-')}", type=type(value), default=value)
     given = vars(parser.parse_args())
-    out = given.pop("out")
+    out, only_people = given.pop("out"), given.pop("live")
+    if only_people:
+        out.write_text(json.dumps(live(Parameters(**given))), "utf-8")
+        return
     print(json.dumps(write(Parameters(**given), out), indent=2))
 
 
