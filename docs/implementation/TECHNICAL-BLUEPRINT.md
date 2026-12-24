@@ -1737,10 +1737,13 @@ Report all metrics in FR-17.3 with 95% bootstrap confidence intervals, for each 
 The brief names three applications in one part and four or five dashboards in others. This arrangement provides all the views in three applications.
 
 ### 11.2 Structure
-`apps/<app>/src/{routes,features,components,lib}` and `apps/shared/{ui,api-client,auth,money}`. The API client is generated from OpenAPI; a changed contract breaks the build, not the user.
+`apps/<app>/src/{routes,features,components,lib}` and `apps/shared/{ui,api-client,auth,money}`. The API client is generated from OpenAPI; a changed contract breaks the build, not the user. The three applications share one `package.json` and lockfile in `apps/`.
+
+Each application has its own host behind the gateway: `localhost`, `admin.localhost` and `operations.localhost`. The API is on the same host, so no CORS permission exists, and the refresh cookie of one application is never sent by another. The web server only delivers files, with a Content Security Policy that allows nothing but own scripts, styles and requests.
 
 ### 11.3 Behaviour that matters
 - **Sending money:** steps are recipient, amount, confirm, status. The key is created when the confirm screen opens and saved with the form data in `sessionStorage`. Every retry and page reload reuses it. Changing any field creates a new key. The key is removed when the server gives a final answer.
+- Once a request was sent, a reload resumes it with the same key and offers no way to change it, because the transfer may exist already.
 - After an unclear network failure the message is "We are checking your transfer", never "Failed", and the app repeats the request with the same key.
 - **Status:** poll every 1 s for 10 s, then every 5 s, stopping at a terminal state. Server-sent events are an extension.
 - Balances show posted, held and available, with the time. Money is displayed from strings with `Intl.NumberFormat` and never calculated with JavaScript numbers.

@@ -6,6 +6,7 @@ from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
 from typing import Any
 
+from prometheus_client import Gauge
 from sqlalchemy import CursorResult, Row, text
 from sqlalchemy.exc import DBAPIError
 from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
@@ -31,6 +32,10 @@ async def fetch_all(connection: AsyncConnection, statement: str, **values: Any) 
     return (await execute(connection, statement, **values)).all()
 
 
+USED = Gauge("db_connections_used", "Connections of this process that are in use")
+LIMIT = Gauge("db_connections_limit", "Connections that this process may use")
+
+
 class Database:
     def __init__(self, url: str, pool_size: int = 5) -> None:
         options = "-c lock_timeout=2s -c statement_timeout=5s -c idle_in_transaction_session_timeout=10s"
@@ -42,6 +47,8 @@ class Database:
             pool_pre_ping=True,
             connect_args={"options": f"{options} -c timezone=UTC", "connect_timeout": 3},
         )
+        LIMIT.set(pool_size)
+        USED.set_function(self.engine.sync_engine.pool.checkedout)  # type: ignore[attr-defined]
 
     @asynccontextmanager
     async def transaction(self) -> AsyncIterator[AsyncConnection]:

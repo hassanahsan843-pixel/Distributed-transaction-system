@@ -134,7 +134,15 @@ static_resources:
                           route: { cluster: storage, timeout: 60s }
                         - { match: { path_separated_prefix: /api/v1/risk }, route: { cluster: risk, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/admin/reconciliation }, route: { cluster: reconciliation, timeout: 15s } }
-                        - { match: { path_separated_prefix: /api/v1/ops/dlq }, route: { cluster: reporting, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/ops }, route: { cluster: reporting, timeout: 15s } }
+                        # Everything else under these paths does not exist, instead of being a page of an application
+                        - { match: { path_separated_prefix: /api }, direct_response: { status: 404 } }
+                        - { match: { path_separated_prefix: /internal }, direct_response: { status: 404 } }
+                        - { match: { path_separated_prefix: /.well-known }, direct_response: { status: 404 } }
+                        - { match: { path_separated_prefix: /dtps-reports }, direct_response: { status: 404 } }
+                        # The web applications: localhost, admin.localhost and operations.localhost. The web server looks at the name
+                        - match: { prefix: /, headers: [{ name: ":method", string_match: { safe_regex: { regex: "GET|HEAD" } } }] }
+                          route: { cluster: web, timeout: 15s }
 
   clusters:
     - name: identity
@@ -193,6 +201,13 @@ static_resources:
       load_assignment:
         cluster_name: risk
         endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: risk, port_value: 8000 } } } }] }]
+    - name: web
+      type: STRICT_DNS
+      connect_timeout: 1s
+      circuit_breakers: { thresholds: [{ max_connections: 200, max_pending_requests: 200, max_requests: 400, max_retries: 3 }] }
+      load_assignment:
+        cluster_name: web
+        endpoints: [{ lb_endpoints: [{ endpoint: { address: { socket_address: { address: web, port_value: 8080 } } } }] }]
     - name: reconciliation
       type: STRICT_DNS
       connect_timeout: 1s

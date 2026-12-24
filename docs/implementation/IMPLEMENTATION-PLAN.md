@@ -83,7 +83,8 @@ Critical path: 0 → 1 → 2 → 3 → 4 → 6 → 7 → 8 → 9. Phase 5 can ru
 | Left open in Phase 3 | The daily export of audit chain heads to object storage follows in Phase 4. Until then, somebody who controls the database and rewrites a whole chain with its head is not detected |
 | Phase 4 | Built on 2026-12-23. Gate G4 is met on the local stack since 2026-12-24: UC-05 to UC-09 through the gateway, the crash matrix, CC-07 to CC-10, every injected kind of discrepancy, and outages of Kafka, mail, the Risk Service and PostgreSQL. In the timed drill the database server was lost under load: open again after 77 s, 6 s of data lost, and every repeated request was carried out exactly once. [Report](../performance-reports/2026-12-24-recovery.md) |
 | Left open in Phase 4 | The risk report (FR-12.2) follows with the analytics in Phase 6. Backups are on the same computer as the data. The storage key of the Reporting Service can overwrite the copies of the audit chain heads, which needs Object Lock in a real deployment |
-| Phases 5 to 9 | Not started |
+| Phase 5 | In progress, **gate G5 is open**. The three applications are written and build. Types, unit and page tests pass. The browser journeys, the accessibility checks and the monitoring view are written but have not run against the stack yet |
+| Phases 6 to 9 | Not started |
 
 ---
 

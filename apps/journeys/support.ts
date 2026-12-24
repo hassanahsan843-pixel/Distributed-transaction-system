@@ -1,0 +1,50 @@
+import AxeBuilder from "@axe-core/playwright";
+import { type Browser, expect, type Page } from "@playwright/test";
+import { readFileSync } from "node:fs";
+
+type Name = "admin" | "admin2" | "finance" | "finance2" | "risk" | "auditor" | "operator" | "ana" | "ben";
+export const world = JSON.parse(readFileSync("/work/people.json", "utf-8")) as {
+  people: Record<Name, { email: string; password: string; id: string }>;
+  accounts: Record<"ana" | "ben", string>;
+  numbers: Record<"ana" | "ben", string>;
+};
+const PORT = 8080;
+export const SITE = { customer: `http://localhost:${PORT}`, admin: `http://admin.localhost:${PORT}`, operations: `http://operations.localhost:${PORT}` };
+
+/** A browser of its own for each person. Errors of the page or refused content fail the test. */
+export async function enter(browser: Browser, name: Name, site: keyof typeof SITE, path = "/"): Promise<Page> {
+  const page = await (await browser.newContext()).newPage();
+  page.on("pageerror", (error) => { throw error; });
+  page.on("console", (m) => { if (/Content Security Policy/.test(m.text())) throw new Error(m.text()); });
+  await page.goto(SITE[site] + path);
+  await page.getByLabel("Email").fill(world.people[name].email);
+  await page.getByLabel("Password").fill(world.people[name].password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page.getByRole("button", { name: "Sign out" }).or(page.getByRole("heading", { name: "No access" }))).toBeVisible();
+  return page;
+}
+
+/** WCAG 2.2 A and AA, in the light and the dark theme. */
+export async function accessible(page: Page): Promise<void> {
+  await expect(page.getByText("Loading…")).toHaveCount(0);
+  for (const colorScheme of ["light", "dark"] as const) {
+    await page.emulateMedia({ colorScheme });
+    const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    expect(violations.map((v) => `${page.url()} ${colorScheme} ${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`)).toEqual([]);
+  }
+}
+
+export async function fillTransfer(page: Page, amount: string, message: string): Promise<void> {
+  await page.getByRole("link", { name: "Send money" }).click();
+  await page.getByLabel("Recipient's account number").fill(world.numbers.ben);
+  await page.getByLabel("Amount in US dollars").fill(amount);
+  await page.getByLabel("Message (optional)").fill(message);
+  await page.getByRole("button", { name: "Continue" }).click();
+  await expect(page.getByRole("heading", { name: "Check and send" })).toBeVisible();
+}
+
+export async function decide(page: Page, action: string, reason: string): Promise<void> {
+  await page.getByRole("dialog").getByLabel("Reason").fill(reason);
+  await page.getByRole("dialog").getByRole("button", { name: action }).click();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+}

@@ -54,6 +54,8 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "reports:read": frozenset({CUSTOMER, FINANCE}),
     "audit:read": frozenset({ADMIN, AUDITOR}),
     "dlq:read": frozenset({OPERATOR}),
+    "ops:health": frozenset({OPERATOR, ADMIN}),
+    "ops:metrics": frozenset({OPERATOR}),
     "dlq:replay": frozenset({OPERATOR}),
 }
 # If Redis is down, these may continue without a session check. Everything else asks Identity

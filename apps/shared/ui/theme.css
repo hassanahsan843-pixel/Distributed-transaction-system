@@ -1,0 +1,43 @@
+@import "tailwindcss";
+@source "../";
+
+/* Ledger paper: quiet green-grey surfaces, one ink, one accent. Contrast of all text pairs is at least 4.5 to 1 */
+:root {
+  color-scheme: light dark;
+  --paper: light-dark(#f3f5f1, #111713);
+  --sheet: light-dark(#ffffff, #19211c);
+  --rule: light-dark(#d3dad2, #334038);
+  --edge: light-dark(#768378, #7f9186);
+  --ink: light-dark(#17211b, #e9efea);
+  --soft: light-dark(#4d5a51, #a9b8ae);
+  --accent: light-dark(#0c5c41, #7fd6ae);
+  --on-accent: light-dark(#ffffff, #0c1f16);
+  --good: light-dark(#17653f, #86d9a8);
+  --warn: light-dark(#7d4a00, #f0c077);
+  --bad: light-dark(#a32626, #ff9e97);
+}
+@theme inline {
+  --color-paper: var(--paper);
+  --color-sheet: var(--sheet);
+  --color-rule: var(--rule);
+  --color-edge: var(--edge);
+  --color-ink: var(--ink);
+  --color-soft: var(--soft);
+  --color-accent: var(--accent);
+  --color-on-accent: var(--on-accent);
+  --color-good: var(--good);
+  --color-warn: var(--warn);
+  --color-bad: var(--bad);
+  --font-sans: "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --font-display: Georgia, "Iowan Old Style", "Times New Roman", serif;
+  --font-mono: ui-monospace, "Cascadia Mono", Consolas, monospace;
+}
+@layer base {
+  body { @apply bg-paper text-ink font-sans antialiased; }
+  h1, h2 { @apply font-display font-normal text-balance; }
+  :focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+  dialog::backdrop { background: rgb(0 0 0 / 0.5); }
+}
+@media (prefers-reduced-motion: reduce) {
+  * { animation: none !important; transition: none !important; }
+}

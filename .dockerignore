@@ -7,6 +7,12 @@
 !services
 !infrastructure/kafka/topics.yaml
 !infrastructure/backup/
+!apps
+!shared/api-contracts
+!infrastructure/web/
+**/node_modules
+apps/dist
+apps/shared/api-client/generated
 **/tests
 **/__pycache__
 **/*.egg-info

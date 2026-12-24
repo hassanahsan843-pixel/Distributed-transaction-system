@@ -19,6 +19,7 @@ from pydantic import BaseModel, Field
 from reporting_service.application import AuditFilter, Reports
 from reporting_service.dead_letters import DeadLetters
 from reporting_service.documents import Documents
+from reporting_service.monitoring import WINDOW, Monitoring, now
 
 router = APIRouter(prefix="/api/v1")
 EXPORT_LIMIT = 10_000
@@ -262,3 +263,44 @@ async def replay(
     request: Request,
 ) -> DeadLetter:
     return DeadLetter.of(await cases.replay(actor, letter_id, body.reason, client_ip(request)))
+
+
+class Process(BaseModel):
+    name: str
+    up: bool
+
+
+class Health(BaseModel):
+    as_of: datetime
+    healthy: bool
+    processes: list[Process]
+
+
+class Metrics(BaseModel):
+    as_of: datetime
+    window: str
+    transactions_per_second: float | None
+    completion_p95_seconds: float | None
+    request_p95_seconds: float | None
+    error_ratio: float | None
+    consumer_lag: float | None
+    events_waiting: float | None
+    database_connections_used_ratio: float | None
+    failed_jobs_last_hour: float | None
+    open_discrepancies: float | None
+    backup_age_seconds: float | None
+
+
+def monitoring(resources: Annotated[Resources, Depends(resources_of)]) -> Monitoring:
+    return resources.extra["monitoring"]  # type: ignore[no-any-return]
+
+
+@router.get("/ops/health", dependencies=[Depends(requires("ops:health"))])
+async def health(cases: Annotated[Monitoring, Depends(monitoring)]) -> Health:
+    found = [Process(name=name, up=up) for name, up in await cases.processes()]
+    return Health(as_of=now(), healthy=bool(found) and all(p.up for p in found), processes=found)
+
+
+@router.get("/ops/metrics", dependencies=[Depends(requires("ops:metrics"))])
+async def metrics(cases: Annotated[Monitoring, Depends(monitoring)]) -> Metrics:
+    return Metrics(as_of=now(), window=WINDOW, **await cases.values())

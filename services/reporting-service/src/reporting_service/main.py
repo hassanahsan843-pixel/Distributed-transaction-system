@@ -14,6 +14,7 @@ from reporting_service import audit_heads, audit_log, dead_letters, projections
 from reporting_service.api import router
 from reporting_service.application import Reports
 from reporting_service.documents import Documents
+from reporting_service.monitoring import Monitoring
 from reporting_service.rebuild import rebuild
 
 log = logging.getLogger(__name__)
@@ -21,6 +22,7 @@ log = logging.getLogger(__name__)
 
 class ReportingSettings(Settings, StorageSettings):
     ledger_url: str = "http://ledger:8000"
+    prometheus_url: str = "http://prometheus:9090"
 
 
 def configure(resources: Resources) -> None:
@@ -30,6 +32,7 @@ def configure(resources: Resources) -> None:
     assert isinstance(settings, ReportingSettings)  # noqa: S101
     files = resources.extra.setdefault("files", Storage(settings))
     ledger = resources.client("ledger-service", settings.ledger_url)
+    resources.extra["monitoring"] = Monitoring(resources.http, settings.prometheus_url)
     resources.extra["documents"] = Documents(resources.db, ledger, files)
 
 

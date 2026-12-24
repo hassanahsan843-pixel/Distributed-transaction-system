@@ -8,6 +8,14 @@ docker compose --profile core up -d --wait
 
 After a change of the source, build first: `docker compose --profile core build`. The services named `…-setup` own the images, so do not build single services by name.
 
+| Application | Address |
+|---|---|
+| Customers | `http://localhost:8080` |
+| Administration | `http://admin.localhost:8080` |
+| Operations | `http://operations.localhost:8080` |
+
+Chrome, Edge and Firefox find the names with `.localhost` without any setting. Safari does not accept the sign-in cookie without HTTPS.
+
 The API is at `http://localhost:8080/api/v1`. No other service port is open. Set `DTPS_PORT` if 8080 is in use.
 
 ## Secrets
@@ -33,6 +41,8 @@ Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources
 | Command | What it does |
 |---|---|
 | `scripts/check.sh` | Service, security, kit and specification tests, in parallel, on their own PostgreSQL, Kafka and Redis |
+| `apps/run.sh check` | Types, unit and page tests, and build of the web applications. `apps/run.sh install` once before |
+| `scripts/browser.sh` | The web applications in a real browser, with accessibility checks |
 | `scripts/e2e.sh e2e` | Use cases through the gateway of the running stack |
 | `scripts/e2e.sh recovery test_account_opening.py` | Opens accounts while processes are killed |
 | `scripts/e2e.sh recovery test_transfers.py` | 100 transfers while APIs, workers and PostgreSQL are killed, then all invariants |

@@ -36,7 +36,7 @@ x-identity: &identity
   environment: &identity-environment
     <<: *environment
     DTPS_CLIENT_ID: identity-service
-    DTPS_ALLOWED_ORIGINS: '["http://localhost:8080"]'
+    DTPS_ALLOWED_ORIGINS: '["http://localhost:${DTPS_PORT:-8080}","http://admin.localhost:${DTPS_PORT:-8080}","http://operations.localhost:${DTPS_PORT:-8080}"]'
   volumes: [{ type: volume, source: secrets, target: /run/secrets/dtps, read_only: true, volume: { subpath: identity } }]
 
 x-account: &account
@@ -446,6 +446,20 @@ services:
       reconciliation-setup: { condition: service_completed_successfully }
       topics: { condition: service_completed_successfully }
 
+  web:
+    <<: *hardened
+    profiles: [core, full]
+    image: dtps-web:local
+    pull_policy: never
+    build:
+      context: .
+      dockerfile: infrastructure/web/Dockerfile
+      args: { NODE_IMAGE: "${NODE_IMAGE}", NGINX_IMAGE: "${NGINX_IMAGE}" }
+    healthcheck: { test: [CMD, wget, -q, -O, /dev/null, "http://127.0.0.1:8080/healthz"], interval: 30s, retries: 3, start_period: 30s, start_interval: 2s }
+    restart: unless-stopped
+    mem_limit: 64m
+    networks: [edge]
+
   gateway:
     <<: *hardened
     profiles: [core, full]
@@ -465,6 +479,7 @@ services:
       account: { condition: service_healthy }
       ledger: { condition: service_healthy }
       transaction: { condition: service_healthy }
+      web: { condition: service_healthy }
     restart: unless-stopped
     mem_limit: 128m
     networks: [edge]
@@ -488,7 +503,7 @@ services:
     networks: [internal]
 
   prometheus:
-    profiles: [obs]
+    profiles: [core, obs]
     image: ${PROMETHEUS_IMAGE}
     volumes: ["./infrastructure/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro", "prometheus:/prometheus"]
     mem_limit: 256m

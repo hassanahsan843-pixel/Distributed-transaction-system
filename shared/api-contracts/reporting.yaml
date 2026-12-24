@@ -363,6 +363,60 @@ paths:
           $ref: ./common.yaml#/components/responses/TooManyRequests
         '503':
           $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ops/health:
+    get:
+      operationId: platformHealth
+      summary: Processes that answer
+      x-permission: ops:health
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Health
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Health'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/ops/metrics:
+    get:
+      operationId: platformMetrics
+      summary: Measurements of the last minutes
+      x-permission: ops:metrics
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: Metrics
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Metrics'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
   /api/v1/ops/dlq:
     get:
       operationId: listDeadLetters
@@ -472,6 +526,40 @@ components:
     userToken:
       $ref: ./common.yaml#/components/securitySchemes/userToken
   schemas:
+    Health:
+      type: object
+      additionalProperties: false
+      required: [as_of, healthy, processes]
+      properties:
+        as_of: { type: string, format: date-time }
+        healthy: { type: boolean }
+        processes:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, up]
+            properties:
+              name: { type: string }
+              up: { type: boolean }
+    Metrics:
+      type: object
+      additionalProperties: false
+      description: A value is null when nothing was measured
+      required: [as_of, window, transactions_per_second, completion_p95_seconds, request_p95_seconds, error_ratio, consumer_lag, events_waiting, database_connections_used_ratio, failed_jobs_last_hour, open_discrepancies, backup_age_seconds]
+      properties:
+        as_of: { type: string, format: date-time }
+        window: { type: string }
+        transactions_per_second: { type: [number, "null"] }
+        completion_p95_seconds: { type: [number, "null"] }
+        request_p95_seconds: { type: [number, "null"] }
+        error_ratio: { type: [number, "null"] }
+        consumer_lag: { type: [number, "null"] }
+        events_waiting: { type: [number, "null"] }
+        database_connections_used_ratio: { type: [number, "null"] }
+        failed_jobs_last_hour: { type: [number, "null"] }
+        open_discrepancies: { type: [number, "null"] }
+        backup_age_seconds: { type: [number, "null"] }
     BalancePoint:
       type: object
       additionalProperties: false
