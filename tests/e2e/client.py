@@ -148,12 +148,19 @@ def transfer(source: str, target: str, amount: str) -> dict[str, str]:
 
 
 async def finished(person: Person, transaction: str, seconds: float = 60) -> dict[str, Any]:
+    last = ""
+
     async def check() -> dict[str, Any] | None:
+        nonlocal last
         response = await person.get(f"/api/v1/transactions/{transaction}")
+        last = response.text
         final = {"COMPLETED", "REVERSED", "REJECTED", "FAILED", "CANCELLED", "EXPIRED"}
         return response.json() if response.status_code == 200 and response.json()["status"] in final else None
 
-    return await until(check, seconds)
+    try:
+        return await until(check, seconds)
+    except TimeoutError:
+        raise AssertionError(f"not finished after {seconds} s: {last}") from None
 
 
 async def mails(address: str, subject: str) -> list[dict[str, Any]]:

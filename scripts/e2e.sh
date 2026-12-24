@@ -73,6 +73,9 @@ case ${1:-e2e} in
     done
     code=$(docker wait "$name"); docker logs "$name"
     docker cp "$name:/tmp/result" - 2>/dev/null | tar -xO 2>/dev/null || true
+    # The restart at the end can replace containers and their logs, so what explains a failure is shown now
+    [ "$code" = 0 ] || docker compose --profile core logs --no-color --since 10m transaction transaction-background ledger risk account \
+      | grep -E '"level": "(WARNING|ERROR|CRITICAL)"' | cut -c1-600 | tail -60 || true
     [ $early = 0 ] || { echo "INVALID: the test ended before every process was killed"; exit 1; }
     exit "$code"
     ;;

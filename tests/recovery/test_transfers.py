@@ -38,6 +38,18 @@ async def transfers_and_kills() -> None:
         operator = await employee(http, admin, "FINANCE")
         people = [await customer(http, admin) for _ in range(4)]
         accounts = [await funded_account(person, operator, "300.00") for person in people]
+        # Without the Risk Service, only a transfer to a known recipient goes on without a person (FR-08.6). With all
+        # recipients known, nothing has a reason to wait, so every transfer that does not finish is a defect
+        for source in range(4):
+            for target in range(4):
+                if source != target:
+                    body = transfer(accounts[source], accounts[target], "1.00")
+                    answer = await people[source].post(
+                        "/api/v1/transactions", body, **{"Idempotency-Key": uuid.uuid4().hex}
+                    )
+                    assert answer.status_code == 202, answer.text
+                    end = await finished(people[source], answer.json()["id"])
+                    assert end["status"] == "COMPLETED", end
         ready_for_kills()
 
         async def send(number: int) -> tuple[int, str]:
