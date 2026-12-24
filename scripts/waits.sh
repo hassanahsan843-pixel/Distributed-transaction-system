@@ -4,7 +4,7 @@
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
-docker compose exec -T postgres psql -U postgres -qAt -F ' | ' <<SQL
+docker compose exec -T postgres sh -c 'PGPASSWORD=$(cat /run/secrets/postgres/password) exec psql -XqAt -F " | " -h 127.0.0.1 -U postgres' <<SQL
 CREATE TEMP TABLE seen (datname text, what text);
 CREATE TEMP TABLE before AS SELECT datname, xact_commit AS commits FROM pg_stat_database;
 CREATE TEMP TABLE wal_before AS SELECT sum(fsyncs) AS fsyncs FROM pg_stat_io WHERE object = 'wal';
