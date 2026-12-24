@@ -34,7 +34,22 @@ docker run --rm --entrypoint cat -v dtps_secrets:/s:ro dtps-identity:local /s/id
 DTPS_OTLP_ENDPOINT=http://collector:4318 docker compose --profile core --profile obs up -d --wait
 ```
 
-Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources and two dashboards: transactions, and the platform.
+Grafana is at `http://localhost:3300`, with Prometheus, Tempo and Loki as data sources and two dashboards: transactions, and the platform. To see what happened to one request, ask Loki for `{service_name=~".+"} |= "ITS CORRELATION ID"`.
+
+Alerts work without the profile `obs`. They arrive as emails to `operators@dtps.local` in the mailbox of the stack, and each one names its runbook:
+
+| Runbook | For |
+|---|---|
+| [RB-01](RB-01-LEDGER-DISCREPANCY.md) | Records of money do not agree |
+| [RB-02](RB-02-STUCK-TRANSACTIONS.md) | Stuck or failing transactions |
+| [RB-03](RB-03-API-PROBLEMS.md) | Errors, slow answers or an outage of the API |
+| [RB-04](RB-04-EVENTS-DELAYED.md) | Events are late |
+| [RB-05](RB-05-DEAD-LETTERS.md) | Events that a consumer could not process |
+| [RB-06](RB-06-RESTORE.md) | Restore the databases |
+| [RB-07](RB-07-DATABASE-SATURATION.md) | The database cannot keep up |
+| [RB-08](RB-08-RISK-MODEL.md) | The Risk Service or its model |
+
+`scripts/look.sh SERVICE "SELECT …"` asks a database a question and cannot change it.
 
 ## Tests
 
@@ -49,6 +64,7 @@ Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources
 | `scripts/e2e.sh recovery test_transfers.py` | 100 transfers while APIs, workers and PostgreSQL are killed, then all invariants |
 | `scripts/e2e.sh recovery test_events.py` | Transfers without Kafka and mail, then consumers that die again and again |
 | `scripts/e2e.sh recovery test_risk.py` | Transfers without the Risk Service: fallback rules, then a later assessment |
+| `scripts/e2e.sh recovery test_alerts.py` | Breaks parts of the system and waits until each alert has arrived as an email, and has ended |
 | `scripts/e2e.sh recovery test_restore.py` | Loses the database server under load and restores it from the backup. Prints RPO and RTO |
 | `scripts/soak.sh` | Concurrency tests 20 times and 10,000 random operation sequences. About half an hour |
 | `scripts/benchmark.sh 10,20,40 12` | Transfers per second on the running stack |

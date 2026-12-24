@@ -20,7 +20,9 @@ def exported() -> set[str]:
             names |= {f"{name}_bucket", f"{name}_sum", f"{name}_count"} if kind == "Histogram" else {name}
     # The backup writes its few numbers by itself
     backup = (ROOT / "infrastructure/backup").glob("*.py")
-    return names | {n for p in backup for n in re.findall(r'"(backup_\w+_(?:timestamp|waiting))"', p.read_text("utf-8"))}
+    return names | {
+        n for p in backup for n in re.findall(r'"(backup_\w+_(?:timestamp|waiting))"', p.read_text("utf-8"))
+    }
 
 
 @pytest.mark.parametrize("path", BOARDS, ids=lambda p: p.stem)

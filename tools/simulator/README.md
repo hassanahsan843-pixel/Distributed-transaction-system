@@ -42,3 +42,20 @@ Amounts are log-normal, so a few are very large. People pay more at weekends, bu
 - There are no devices, places, merchants, currencies, refunds, public holidays or price changes, and people do not know each other.
 - All accounts get their first deposit in the first second or when they open. That hour has about 65 times the usual number of rows.
 - Balances are exact: replaying the file never gives a negative balance (`tests/test_generate.py`).
+
+## Load on the running system
+
+`scripts/simulate.sh seed 200` registers people and accounts through the API, as customers would. `scripts/simulate.sh load SHAPE SCALE TIME` then sends requests. Arrivals are fixed, so a slow system does not make the test easier.
+
+| Shape | Requests per second at scale 1 | Time at 1 |
+|---|---|---|
+| `constant` | 500 | 10 min |
+| `ramp` | 1 to 1,000 | 15 min |
+| `spike` | 100, for a minute 1,000, then 100 again | 3 min |
+| `burst` | 1,000 at the same moment, five times | 2.5 min |
+| `soak` | 150 | 4 h |
+| `retry` | 150, and 30% come up to 6 times with the same key | 10 min |
+| `hot` | 150, half of them to the same 10 accounts | 10 min |
+| `mixed` | 150, half of them reading | 1 h |
+
+The result is `PASSED` only if the load ran to its end, no workflow is left open, every invariant holds, the analytics equal a direct count, and a full reconciliation passes. Speed is printed, and a person judges it.
