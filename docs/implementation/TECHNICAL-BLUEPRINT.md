@@ -1998,7 +1998,7 @@ Each report has: commit, date, hardware, container limits, configuration, datase
 ## 17. Runbooks and recovery
 
 ### 17.1 Backups
-Physical base backup daily and continuous WAL archiving to object storage with `infrastructure/backup/backup.py`, a small job around `pg_basebackup` and `pg_verifybackup`. WAL-G and pgBackRest are the choice for databases that need incremental or parallel backups. `archive_timeout = 60s` keeps the RPO within 5 minutes. Kept for 14 days. `scripts/restore.sh check` restores the newest backup into a throwaway server and runs the invariant checker. A weekly job for it follows with the Kubernetes deployment (Phase 9); an untested backup does not count. A backup stored on the same disk does not protect against losing that disk, so one copy goes elsewhere.
+Physical base backup daily and continuous WAL archiving to object storage with `infrastructure/backup/backup.py`, a small job around `pg_basebackup` and `pg_verifybackup`. WAL-G and pgBackRest are the choice for databases that need incremental or parallel backups. The backup job closes the current WAL segment every 45 seconds if there was a transaction, which keeps the RPO within 5 minutes. `archive_timeout = 60s` stays as a second means, but it was not enough alone: a busy test server kept a segment for more than three minutes. Kept for 14 days. `scripts/restore.sh check` restores the newest backup into a throwaway server and runs the invariant checker. A weekly job for it follows with the Kubernetes deployment (Phase 9); an untested backup does not count. A backup stored on the same disk does not protect against losing that disk, so one copy goes elsewhere.
 
 ### 17.2 Runbook list
 

@@ -15,6 +15,7 @@ from e2e.client import (
     finished,
     funded_account,
     kill_rounds,
+    many_transfers_allowed,
     ready_for_kills,
     reset_limits,
     transfer,
@@ -34,6 +35,11 @@ def rows(service: str, statement: str, *values: object) -> list[tuple[object, ..
 
 
 async def test_events_arrive_once_after_every_outage() -> None:
+    with many_transfers_allowed():
+        await outages()
+
+
+async def outages() -> None:
     await reset_limits()
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=20) as http:
         admin = await administrator(http)

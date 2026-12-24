@@ -6,6 +6,8 @@ You need Docker with Compose 2.30 or later. Nothing else is installed on your co
 docker compose --profile core up -d --wait
 ```
 
+After a change of the source, build first: `docker compose --profile core build`. The services named `…-setup` own the images, so do not build single services by name.
+
 The API is at `http://localhost:8080/api/v1`. No other service port is open. Set `DTPS_PORT` if 8080 is in use.
 
 ## Secrets

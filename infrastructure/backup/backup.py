@@ -32,6 +32,7 @@ from botocore.config import Config
 BUCKET = "dtps-backups"
 ARCHIVE = Path("/archive")
 EVERY, KEPT = timedelta(days=1), timedelta(days=14)
+SWITCH = 45  # seconds
 SECRETS = Path("/run/secrets/dtps")
 STATE = {"backup_last_success_timestamp": 0.0, "backup_wal_last_upload_timestamp": 0.0, "backup_wal_waiting": 0.0}
 
@@ -122,6 +123,32 @@ def upload_wal(s3: Any, name: str) -> int:
     return len(waiting)
 
 
+def ask(statement: str) -> str:
+    command = ["psql", "-XAt", "-v", "ON_ERROR_STOP=1", "-d", "postgres", "-c", statement]
+    done = subprocess.run(command, env=server_environment(), check=True, capture_output=True, text=True, timeout=30)
+    return done.stdout.strip()
+
+
+def close_segments() -> None:
+    """Hands over the WAL of the last transactions, also when it does not fill a segment.
+
+    `archive_timeout` alone is not enough. In a measurement, a busy server kept a segment for more than three minutes.
+    Only a transaction that wrote something gets a number, so an idle server produces no segments.
+    """
+    known = ""
+    while True:
+        try:
+            newest = ask("SELECT pg_snapshot_xmax(pg_current_snapshot())")
+            if newest != known:
+                ask("SELECT pg_switch_wal()")
+                known = newest
+        except (subprocess.SubprocessError, OSError) as error:
+            say(f"no segment was closed: {type(error).__name__}")
+            time.sleep(5)
+            continue
+        time.sleep(SWITCH)
+
+
 def prune(s3: Any, name: str) -> None:
     """Keeps every base backup of the last 14 days, always the newest one, and the WAL from the oldest kept on."""
     mine = [b for b in finished(s3) if b["system"] == name]
@@ -155,6 +182,7 @@ class Metrics(http.server.BaseHTTPRequestHandler):
 def run() -> None:
     server = http.server.ThreadingHTTPServer(("0.0.0.0", 8000), Metrics)  # noqa: S104
     threading.Thread(target=server.serve_forever, daemon=True).start()
+    threading.Thread(target=close_segments, daemon=True).start()
     s3, name, timeline, look = client(), "", 0, 0.0
     while True:
         try:

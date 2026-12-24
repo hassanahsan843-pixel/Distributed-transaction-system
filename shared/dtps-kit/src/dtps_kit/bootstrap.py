@@ -60,6 +60,7 @@ def main() -> None:
     if replication:
         with psycopg.connect(os.environ["DTPS_ADMIN_URL"], autocommit=True) as admin:
             _role(admin, "backup", replication, "REPLICATION")
+            admin.execute("GRANT EXECUTE ON FUNCTION pg_switch_wal() TO backup")
     for service, given in passwords.items():
         create_service_database(os.environ["DTPS_ADMIN_URL"], service, given["owner"], given["app"])
 
