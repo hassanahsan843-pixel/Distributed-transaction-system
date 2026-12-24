@@ -20,7 +20,7 @@ run() {
   [ "${REPEAT:-1}" = 1 ] || command="for n in \$(seq $REPEAT); do $command || exit 1; done"
   [ "$1" != lint ] || command='ruff check --no-cache . && ruff format --no-cache --check . &&
     mypy --cache-dir /tmp/mypy tools/invariant-checker tools/spec-check tools/toolchain-check shared/dtps-kit shared/risk-features services tests infrastructure/backup ml/risk_model ml/train.py &&
-    PYTHONPATH=$(printf "%s:" shared/dtps-kit/src services/*/src) lint-imports --no-cache | tail -8'
+    PYTHONPATH=$(printf "%s:" shared/dtps-kit/src shared/risk-features/src services/*/src) lint-imports --no-cache | tail -8'
   docker run --rm -i -m 1200m --cpus "${CPUS:-2}" "${network[@]}" ${DTPS_SEQUENCES:+-e DTPS_SEQUENCES=$DTPS_SEQUENCES} -e HYPOTHESIS_STORAGE_DIRECTORY=/tmp/hypothesis \
     -e DTPS_TEST_POSTGRES_URL=postgresql://postgres:local-check-only@postgres:5432/postgres \
     dtps-dev:local sh -c "mkdir /tmp/source && cd /tmp/source && tar -xf - && $command" <"$logs/source.tar"

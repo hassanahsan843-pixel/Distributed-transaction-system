@@ -3,6 +3,7 @@
 !uv.lock
 !.python-version
 !shared/dtps-kit
+!shared/risk-features
 !shared/event-schemas
 !services
 !infrastructure/kafka/topics.yaml

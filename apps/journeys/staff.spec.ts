@@ -39,6 +39,20 @@ test("UC-06: an analyst approves a transfer that was stopped", async ({ browser 
   await expect(cleo.getByRole("status").getByText("Completed")).toBeVisible();
 });
 
+test("a model is activated, and taken out of service again", async ({ browser }) => {
+  const page = await enter(browser, "risk", "operations");
+  await page.getByRole("link", { name: "Risk models" }).click();
+  const model = page.locator("section").filter({ has: page.getByText("Quality (PR-AUC)") }).first();
+  await expect(model.getByText("Shadow", { exact: true })).toBeVisible({ timeout: 90_000 });
+  await accessible(page);
+  await model.getByRole("button", { name: "Activate" }).click();
+  await decide(page, "Activate", "Browser test");
+  await expect(model.getByText("Active", { exact: true })).toBeVisible();
+  await model.getByRole("button", { name: "Retire" }).click();
+  await decide(page, "Retire", "Browser test is over");
+  await expect(model.getByText("Retired", { exact: true })).toBeVisible();
+});
+
 test("UC-08 and UC-09: ledger, reconciliation and booking", async ({ browser }) => {
   const page = await enter(browser, "finance", "operations");
   await expect(page.getByText("✓ Balanced")).toBeVisible();

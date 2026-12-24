@@ -79,5 +79,5 @@ jobs:
       - run: |
           docker run --rm --network dtps-toolchain-check_default -v "$PWD:/workspace:ro" -w /workspace \
             -e DTPS_TEST_POSTGRES_URL=postgresql://postgres:local-check-only@postgres:5432/postgres \
-            -e PYTHONPATH="$(printf '/workspace/%s:' services/*/src shared/dtps-kit/src tools/invariant-checker tests)" \
+            -e PYTHONPATH="$(printf '/workspace/%s:' services/*/src shared/dtps-kit/src shared/risk-features/src tools/invariant-checker tests)" \
             dtps-dev:local python tests/performance/profile_transfers.py

@@ -36,11 +36,12 @@ export function ReviewPage() {
         <>
           <div className="grid gap-4 md:grid-cols-2">
             <Panel title="Why it was stopped">
-              {x.assessment ? <><ul className="list-disc pl-5">{x.assessment.reasons.map((reason) => <li key={reason}>{words(reason)}</li>)}</ul><Facts items={[["Score", x.assessment.score === null || x.assessment.score === undefined ? "Rules only, no model" : String(x.assessment.score)], ["Rules version", <Id key="r" value={x.assessment.rules_version} />]]} /></> : <p>The Risk Service was not available. The fallback rules sent it here.</p>}
+              {x.assessment ? <><ul className="list-disc pl-5">{x.assessment.reasons.map((reason) => <li key={reason}>{words(reason)}</li>)}</ul><Facts items={[["Score", x.assessment.score === null || x.assessment.score === undefined ? "Rules only, no model" : String(x.assessment.score)], ["Model", x.assessment.model_version ?? "None"], ["Rules version", <Id key="r" value={x.assessment.rules_version} />]]} /></> : <p>The Risk Service was not available. The fallback rules sent it here.</p>}
               <Facts items={[["Status", <Status key="s" value={x.status} />], ["Decide before", formatTime(x.expires_at)], ["Comment", x.comment ?? "None"]]} />
             </Panel>
             <Panel title="Transfer"><Facts items={all(x.transaction as Row)} /><p><Link className="underline" to={`/transactions/${x.transaction_id}`}>Show the transaction</Link></p></Panel>
           </div>
+          {x.explanation.length > 0 && <Panel title="What raised the score of the model"><Table caption="Reasons of the model" rows={x.explanation} id={(e) => e.feature} columns={[{ name: "Number", cell: (e) => words(e.feature) }, { name: "Here", right: true, cell: (e) => e.value.toFixed(2) }, { name: "Typical", right: true, cell: (e) => e.typical.toFixed(2) }, { name: "Share of the score", right: true, cell: (e) => e.effect.toFixed(3) }]} /></Panel>}
           <Panel title="Indicators"><Facts items={all(x.features as Row | null)} /></Panel>
           <Panel title="Recent transactions of the sender">{x.recent_transactions.length ? <ul className="grid gap-3">{(x.recent_transactions as Row[]).map((t, i) => <li key={i} className="border-b border-rule pb-3 last:border-0"><Facts items={all(t)} /></li>)}</ul> : <p>None.</p>}</Panel>
         </>
