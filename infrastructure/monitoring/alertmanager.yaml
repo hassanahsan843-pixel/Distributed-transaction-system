@@ -1,0 +1,16 @@
+global: { smtp_smarthost: "mail:1025", smtp_from: "alerts@dtps.local", smtp_require_tls: false }
+route:
+  receiver: operators
+  group_by: [alertname]
+  group_wait: 10s
+  group_interval: 1m
+  repeat_interval: 4h
+inhibit_rules:
+  # When a service is down, its other alerts say nothing new
+  - { source_matchers: ['alertname = "ServiceDown"'], target_matchers: ['severity = "warning"'], equal: [instance] }
+receivers:
+  - name: operators
+    email_configs:
+      - to: operators@dtps.local
+        send_resolved: true
+        headers: { Subject: '[{{ .Status | toUpper }}] {{ .GroupLabels.alertname }} ({{ .CommonLabels.severity }}), see {{ .CommonLabels.runbook }}' }

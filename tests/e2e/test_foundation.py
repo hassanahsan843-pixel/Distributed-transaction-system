@@ -197,3 +197,27 @@ def service_spans(trace: dict[str, Any]) -> set[tuple[str, str]]:
         attributes = {a["key"]: a["value"].get("stringValue") for a in batch["resource"]["attributes"]}
         found |= {(str(attributes["service.name"]), s["name"]) for scope in batch["scopeSpans"] for s in scope["spans"]}
     return found
+
+
+@pytest.mark.skipif(not os.environ.get("DTPS_TEMPO"), reason="needs the profile `obs`")
+async def test_a_request_is_found_in_the_collected_logs(ana: Person) -> None:
+    """Loki finds a request by its correlation identifier, and no line repeats what a person entered."""
+    name = f"Private {uuid.uuid4().hex}"
+    body = {"type": "CHECKING", "currency": "USD", "display_name": name}
+    response = await ana.post("/api/v1/accounts", body, **{"Idempotency-Key": uuid.uuid4().hex})
+    assert response.status_code in {201, 202}, response.text
+    correlation = response.headers["x-correlation-id"]
+    query = {"query": f'{{service_name=~".+"}} |= "{correlation}"', "since": "10m"}
+    found: dict[str, list[str]] = {}
+    for _ in range(45):
+        async with httpx.AsyncClient() as loki:
+            answer = await loki.get("http://loki:3100/loki/api/v1/query_range", params=query)
+        assert answer.status_code == 200, answer.text
+        for stream in answer.json()["data"]["result"]:
+            found[stream["stream"]["service_name"]] = [line for _, line in stream["values"]]
+        if "account-service" in found:
+            break
+        await asyncio.sleep(1)
+    assert "account-service" in found, f"found lines of {set(found)}"
+    assert name not in str(found)
+    assert ana.email not in str(found)

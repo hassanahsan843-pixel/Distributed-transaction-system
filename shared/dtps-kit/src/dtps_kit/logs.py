@@ -5,6 +5,12 @@ import logging
 import sys
 from datetime import UTC, datetime
 
+from opentelemetry.exporter.otlp.proto.http.log_exporter import OTLPLogExporter
+from opentelemetry.logs import SeverityNumber
+from opentelemetry.sdk.logs import LoggerProvider
+from opentelemetry.sdk.logs.export import BatchLogRecordProcessor
+from opentelemetry.sdk.resources import Resource
+
 from dtps_kit.context import correlation_id
 
 ALLOWED = frozenset({
@@ -38,9 +44,42 @@ class JsonFormatter(logging.Formatter):
         return json.dumps(entry, default=str)
 
 
-def configure(service: str, level: str = "INFO") -> None:
-    handler = logging.StreamHandler(sys.stdout)
-    handler.setFormatter(JsonFormatter(service))
-    logging.basicConfig(level=level, handlers=[handler], force=True)
+class Collected(logging.Handler):
+    """Sends the same lines to the collector, in the background. If it is away, they are only on standard output."""
+
+    def __init__(self, service: str, endpoint: str) -> None:
+        super().__init__()
+        self._provider = LoggerProvider(resource=Resource.create({"service.name": service}))
+        exporter = OTLPLogExporter(f"{endpoint.rstrip('/')}/v1/logs")
+        self._provider.add_log_record_processor(BatchLogRecordProcessor(exporter))
+        self._logger = self._provider.get_logger("dtps")
+        # A failed export writes a log line itself, which must not be exported again
+        self.addFilter(lambda record: not record.name.startswith(("opentelemetry", "urllib3")))
+
+    def emit(self, record: logging.LogRecord) -> None:
+        self._logger.emit(
+            timestamp=int(record.created * 1e9),
+            severity_text=record.levelname,
+            severity_number=SEVERITIES.get(record.levelno, SeverityNumber.UNSPECIFIED),
+            body=self.format(record),
+        )
+
+
+SEVERITIES = {
+    logging.DEBUG: SeverityNumber.DEBUG,
+    logging.INFO: SeverityNumber.INFO,
+    logging.WARNING: SeverityNumber.WARN,
+    logging.ERROR: SeverityNumber.ERROR,
+    logging.CRITICAL: SeverityNumber.FATAL,
+}
+
+
+def configure(service: str, level: str = "INFO", endpoint: str | None = None) -> None:
+    handlers: list[logging.Handler] = [logging.StreamHandler(sys.stdout)]
+    if endpoint:
+        handlers.append(Collected(service, endpoint))
+    for handler in handlers:
+        handler.setFormatter(JsonFormatter(service))
+    logging.basicConfig(level=level, handlers=handlers, force=True)
     logging.getLogger("httpx").setLevel(logging.WARNING)
     logging.getLogger("uvicorn.access").disabled = True

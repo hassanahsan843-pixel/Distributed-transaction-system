@@ -17,6 +17,7 @@ from dtps_kit.failpoints import failpoint
 from dtps_kit.idempotency import claim, fingerprint, replay, save_response
 from dtps_kit.ids import encode, new_id
 from dtps_kit.money import Money
+from prometheus_client import Gauge
 from sqlalchemy import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -34,6 +35,8 @@ from transaction_service.domain import (
 )
 from transaction_service.saga import Clients, NotNow
 from transaction_service.store import PRODUCER, LostRace, change_status, create, release_limits
+
+OLDEST = Gauge("saga_oldest_open_seconds", "Longest time without progress of a workflow that waits for nobody")
 
 _APPROVAL = """SELECT id, kind, payload, reason, requested_by, decided_by, decision_note, transaction_id, expires_at,
                       created_at, CASE WHEN status = 'PENDING' AND expires_at <= now() THEN 'EXPIRED' ELSE status END
@@ -511,6 +514,20 @@ class Transactions:
 
             expired += await self._db.run(work)
         return expired
+
+    async def measure_oldest(self) -> int:
+        """How long the slowest workflow has been without progress. One that waits for a person is not slow."""
+        async with self._db.transaction() as connection:
+            row = await fetch_one(
+                connection,
+                """SELECT coalesce(max(extract(epoch FROM now() - h.changed_at)), 0) AS age
+                     FROM saga_instances s CROSS JOIN LATERAL
+                          (SELECT max(changed_at) AS changed_at FROM transaction_status_history
+                            WHERE transaction_id = s.transaction_id) h
+                    WHERE s.status IN ('RUNNING','COMPENSATING')""",
+            )
+        OLDEST.set(max(float(row.age), 0) if row else 0)
+        return 0
 
     # Reading
 

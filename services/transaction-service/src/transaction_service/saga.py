@@ -63,6 +63,8 @@ RECOVERED = Counter("saga_recovered_total", "Workflows taken over after a lease 
 CRITICAL = Counter("saga_already_captured_total", "Compensation found posted money. Always a defect")
 ACTIVE = Gauge("saga_active", "Workflows in progress in this process")
 FALLBACKS = Counter("risk_fallback_total", "Transfers decided without the Risk Service", ["decision"])
+for _decision in ("APPROVE", "REVIEW"):
+    FALLBACKS.labels(_decision)  # start at zero, otherwise the first one would not count as an increase
 LEASE = 30.0
 
 Next = Literal["VALIDATE", "RISK", "RESERVE", "AWAIT_REVIEW", "POST", "FINALISE", "COMPENSATE", "DONE"]

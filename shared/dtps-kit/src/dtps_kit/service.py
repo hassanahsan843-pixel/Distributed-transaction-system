@@ -127,7 +127,7 @@ class Service:
     def main(self) -> None:
         name = sys.argv[1] if len(sys.argv) > 1 else "serve"
         settings = self.settings()  # type: ignore[call-arg]
-        logs.configure(self.name, settings.log_level)
+        logs.configure(self.name, settings.log_level, settings.otlp_endpoint)
         tracing.configure(self.name, settings.otlp_endpoint)
         failpoints.activate(settings.failpoint)
         load_schemas()

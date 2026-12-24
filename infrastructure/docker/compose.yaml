@@ -505,7 +505,26 @@ services:
   prometheus:
     profiles: [core, obs]
     image: ${PROMETHEUS_IMAGE}
-    volumes: ["./infrastructure/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro", "prometheus:/prometheus"]
+    volumes:
+      - ./infrastructure/monitoring/prometheus.yaml:/etc/prometheus/prometheus.yml:ro
+      - ./infrastructure/monitoring/alerts.yaml:/etc/prometheus/alerts.yaml:ro
+      - prometheus:/prometheus
+    mem_limit: 256m
+    networks: [internal]
+
+  # Sends alerts as emails. Locally they arrive in the mailbox of the stack, together with those for customers
+  alertmanager:
+    profiles: [core, obs]
+    image: ${ALERTMANAGER_IMAGE}
+    volumes: ["./infrastructure/monitoring/alertmanager.yaml:/etc/alertmanager/alertmanager.yml:ro", "alertmanager:/alertmanager"]
+    mem_limit: 64m
+    networks: [internal]
+
+  loki:
+    profiles: [obs]
+    image: ${LOKI_IMAGE}
+    command: [-config.file=/etc/loki/dtps.yaml]
+    volumes: ["./infrastructure/monitoring/loki.yaml:/etc/loki/dtps.yaml:ro", "loki:/loki"]
     mem_limit: 256m
     networks: [internal]
 
@@ -541,4 +560,6 @@ volumes:
   redis:
   storage:
   tempo:
+  alertmanager:
+  loki:
   prometheus:

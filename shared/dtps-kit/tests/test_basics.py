@@ -2,9 +2,11 @@ import json
 import logging
 import uuid
 from pathlib import Path
+from types import SimpleNamespace
+from typing import Any
 
 import pytest
-from dtps_kit import events
+from dtps_kit import events, logs
 from dtps_kit.context import NetworkCallInTransaction, forbid_open_transaction, in_transaction
 from dtps_kit.events import Event, InvalidEvent, topic_for, validate
 from dtps_kit.ids import decode, encode, new_id
@@ -77,3 +79,26 @@ def test_missing_schemas_stop_the_process(tmp_path: Path, monkeypatch: pytest.Mo
     (tmp_path / "user.registered").mkdir()
     with pytest.raises(RuntimeError, match="missing"):
         events._validators.__wrapped__()
+
+
+def test_collected_logs_are_the_allowed_lines_and_never_their_own_errors() -> None:
+    handler = logs.Collected("test", "http://nowhere:4318")
+    handler.setFormatter(logs.JsonFormatter("test"))
+    sent: list[dict[str, Any]] = []
+    handler._logger = SimpleNamespace(emit=lambda **values: sent.append(values))  # type: ignore[assignment]
+    record = logging.makeLogRecord(
+        {
+            "name": "x",
+            "levelno": logging.WARNING,
+            "levelname": "WARNING",
+            "msg": "seen",
+            "step": "RISK",
+            "password": "p",
+        }
+    )
+    handler.handle(record)
+    handler.handle(logging.makeLogRecord({"name": "opentelemetry.exporter", "msg": "cannot export"}))
+    (line,) = sent
+    assert line["severity_text"] == "WARNING"
+    assert json.loads(line["body"])["step"] == "RISK"
+    assert "password" not in line["body"]

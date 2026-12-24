@@ -28,6 +28,10 @@ jobs:
       - if: github.event_name == 'pull_request'
         run: git fetch --depth 1 origin "$GITHUB_BASE_REF" && python3 tools/spec-check/compatibility.py FETCH_HEAD
       - run: docker compose run --rm check pytest -p no:cacheprovider tools/toolchain-check/test_platform.py
+      - name: Alert rules
+        run: >
+          docker run --rm -v "$GITHUB_WORKSPACE/infrastructure/monitoring:/m:ro" -w /m --entrypoint promtool
+          "$(sed -n 's/^PROMETHEUS_IMAGE=//p' "$GITHUB_WORKSPACE/infrastructure/docker/images.env")" test rules alerts_test.yaml
       - run: docker compose run --rm --no-deps check pip-audit --skip-editable
 
   stack:
@@ -36,7 +40,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [e2e, recovery test_account_opening.py, recovery test_transfers.py, recovery test_events.py, recovery test_risk.py]
+        part: [e2e, recovery test_account_opening.py, recovery test_transfers.py, recovery test_events.py, recovery test_risk.py, recovery test_alerts.py]
     timeout-minutes: 25
     env:
       COMPOSE_FILE: docker-compose.yml

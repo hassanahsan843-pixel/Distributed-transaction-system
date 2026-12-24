@@ -1,0 +1,288 @@
+# Each alert fires when it should and stays quiet when it should: promtool test rules alerts_test.yaml
+rule_files: [alerts.yaml]
+evaluation_interval: 15s
+tests:
+  - name: LedgerInvariantBroken stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'reconciliation_discrepancies_open{instance="x:8000",job="dtps",severity="HIGH"}', values: '0 0 0 1x20' }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: LedgerInvariantBroken, exp_alerts: [] }
+  - name: LedgerInvariantBroken fires
+    interval: 15s
+    input_series:
+      - { series: 'reconciliation_discrepancies_open{instance="x:8000",job="dtps",severity="CRITICAL"}', values: '0 0 0 1x20' }
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: LedgerInvariantBroken
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-01" }, exp_annotations: { summary: "Records of money do not agree" } }]
+  - name: ReconciliationStale stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'reconciliation_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0+15x200' }
+    alert_rule_test:
+      - { eval_time: 25m, alertname: ReconciliationStale, exp_alerts: [] }
+  - name: ReconciliationStale fires
+    interval: 15s
+    input_series:
+      - { series: 'reconciliation_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0x200' }
+    alert_rule_test:
+      - { eval_time: 14m, alertname: ReconciliationStale, exp_alerts: [] }
+      - eval_time: 25m
+        alertname: ReconciliationStale
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-01" }, exp_annotations: { summary: "The records of money have not been compared for 15 minutes" } }]
+  - name: BackupStale stays quiet
+    interval: 1m
+    input_series:
+      - { series: 'backup_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0+60x2000' }
+      - { series: 'backup_wal_waiting{instance="x:8000",job="dtps"}', values: '1x2000' }
+      - { series: 'backup_wal_last_upload_timestamp{instance="x:8000",job="dtps"}', values: '0+60x2000' }
+    alert_rule_test:
+      - { eval_time: 28h, alertname: BackupStale, exp_alerts: [] }
+  - name: BackupStale fires
+    interval: 1m
+    input_series:
+      - { series: 'backup_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0x2000' }
+      - { series: 'backup_wal_waiting{instance="x:8000",job="dtps"}', values: '0x2000' }
+      - { series: 'backup_wal_last_upload_timestamp{instance="x:8000",job="dtps"}', values: '0x2000' }
+    alert_rule_test:
+      - { eval_time: 25h, alertname: BackupStale, exp_alerts: [] }
+      - eval_time: 28h
+        alertname: BackupStale
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-06" }, exp_annotations: { summary: "The newest backup is too old" } }]
+  - name: BackupStale fires when the log is not copied
+    interval: 15s
+    input_series:
+      - { series: 'backup_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0x80' }
+      - { series: 'backup_wal_waiting{instance="x:8000",job="dtps"}', values: '2x80' }
+      - { series: 'backup_wal_last_upload_timestamp{instance="x:8000",job="dtps"}', values: '0x80' }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: BackupStale, exp_alerts: [] }
+      - eval_time: 12m
+        alertname: BackupStale
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-06" }, exp_annotations: { summary: "The newest backup is too old" } }]
+  - name: SagaStuck stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'saga_oldest_open_seconds{instance="x:8000",job="dtps"}', values: '119x20' }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: SagaStuck, exp_alerts: [] }
+  - name: SagaStuck fires
+    interval: 15s
+    input_series:
+      - { series: 'saga_oldest_open_seconds{instance="x:8000",job="dtps"}', values: '0+15x40' }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: SagaStuck, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: SagaStuck
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-02" }, exp_annotations: { summary: "A transfer has not moved on for 2 minutes" } }]
+  - name: TransactionFailureRateHigh stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'transaction_status_total{instance="x:8000",job="dtps",status="COMPLETED"}', values: '0+100x60' }
+      - { series: 'transaction_status_total{instance="x:8000",job="dtps",status="REJECTED"}', values: '0+50x60' }
+      - { series: 'transaction_status_total{instance="x:8000",job="dtps",status="FAILED"}', values: '0x60' }
+    alert_rule_test:
+      - { eval_time: 12m, alertname: TransactionFailureRateHigh, exp_alerts: [] }
+  - name: TransactionFailureRateHigh fires
+    interval: 15s
+    input_series:
+      - { series: 'transaction_status_total{instance="x:8000",job="dtps",status="COMPLETED"}', values: '0+100x60' }
+      - { series: 'transaction_status_total{instance="x:8000",job="dtps",status="FAILED"}', values: '0+2x60' }
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: TransactionFailureRateHigh
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-02" }, exp_annotations: { summary: "More than 1% of the transactions fail" } }]
+  - name: ServiceDown stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'up{instance="x:8000",job="dtps"}', values: '1 0 0 1x20' }
+    alert_rule_test:
+      - { eval_time: 3m, alertname: ServiceDown, exp_alerts: [] }
+  - name: ServiceDown fires
+    interval: 15s
+    input_series:
+      - { series: 'up{instance="x:8000",job="dtps"}', values: '1 0x20' }
+    alert_rule_test:
+      - eval_time: 3m
+        alertname: ServiceDown
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-03", instance: "x:8000", job: "dtps" }, exp_annotations: { summary: "x:8000 does not answer" } }]
+  - name: ApiErrorRateHigh stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="200"}', values: '0+1000x60' }
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="404"}', values: '0+500x60' }
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="503"}', values: '0+5x60' }
+    alert_rule_test:
+      - { eval_time: 12m, alertname: ApiErrorRateHigh, exp_alerts: [] }
+  - name: ApiErrorRateHigh fires
+    interval: 15s
+    input_series:
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="200"}', values: '0+100x60' }
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="503"}', values: '0+2x60' }
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: ApiErrorRateHigh
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-03", instance: "x:8000" }, exp_annotations: { summary: "More than 1% of the requests to x:8000 fail" } }]
+  - name: ErrorBudgetBurnsFast stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="200"}', values: '0+1000x300' }
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="500"}', values: '0+10x300' }
+    alert_rule_test:
+      - { eval_time: 70m, alertname: ErrorBudgetBurnsFast, exp_alerts: [] }
+  - name: ErrorBudgetBurnsFast fires
+    interval: 15s
+    input_series:
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="200"}', values: '0+100x300' }
+      - { series: 'http_requests_total{instance="x:8000",job="dtps",status="500"}', values: '0+2x300' }
+    alert_rule_test:
+      - eval_time: 70m
+        alertname: ErrorBudgetBurnsFast
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-03" }, exp_annotations: { summary: "The error budget of a month would be gone in about 2 days" } }]
+  - name: LatencyHigh stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'http_request_duration_seconds_bucket{instance="x:8000",job="dtps",method="POST",route="/api/v1/transactions",le="0.2"}', values: '0+98x60' }
+      - { series: 'http_request_duration_seconds_bucket{instance="x:8000",job="dtps",method="POST",route="/api/v1/transactions",le="0.5"}', values: '0+100x60' }
+      - { series: 'http_request_duration_seconds_bucket{instance="x:8000",job="dtps",method="POST",route="/api/v1/transactions",le="+Inf"}', values: '0+100x60' }
+    alert_rule_test:
+      - { eval_time: 12m, alertname: LatencyHigh, exp_alerts: [] }
+  - name: LatencyHigh fires
+    interval: 15s
+    input_series:
+      - { series: 'http_request_duration_seconds_bucket{instance="x:8000",job="dtps",method="POST",route="/api/v1/transactions",le="0.2"}', values: '0+90x60' }
+      - { series: 'http_request_duration_seconds_bucket{instance="x:8000",job="dtps",method="POST",route="/api/v1/transactions",le="0.5"}', values: '0+100x60' }
+      - { series: 'http_request_duration_seconds_bucket{instance="x:8000",job="dtps",method="POST",route="/api/v1/transactions",le="+Inf"}', values: '0+100x60' }
+    alert_rule_test:
+      - eval_time: 12m
+        alertname: LatencyHigh
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-03" }, exp_annotations: { summary: "5% of the new transfers wait longer than 300 ms for an answer" } }]
+  - name: DbPoolSaturated stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'db_connections_used{instance="x:8000",job="dtps"}', values: '9x40' }
+      - { series: 'db_connections_limit{instance="x:8000",job="dtps"}', values: '10x40' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: DbPoolSaturated, exp_alerts: [] }
+  - name: DbPoolSaturated fires
+    interval: 15s
+    input_series:
+      - { series: 'db_connections_used{instance="x:8000",job="dtps"}', values: '10x40' }
+      - { series: 'db_connections_limit{instance="x:8000",job="dtps"}', values: '10x40' }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: DbPoolSaturated, exp_alerts: [] }
+      - eval_time: 5m
+        alertname: DbPoolSaturated
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-07", instance: "x:8000", job: "dtps" }, exp_annotations: { summary: "x:8000 uses nearly all its database connections" } }]
+  - name: OutboxBacklog stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'outbox_oldest_seconds{instance="x:8000",job="dtps"}', values: '2x40' }
+    alert_rule_test:
+      - { eval_time: 4m, alertname: OutboxBacklog, exp_alerts: [] }
+  - name: OutboxBacklog fires
+    interval: 15s
+    input_series:
+      - { series: 'outbox_oldest_seconds{instance="x:8000",job="dtps"}', values: '0+15x40' }
+    alert_rule_test:
+      - { eval_time: 1m, alertname: OutboxBacklog, exp_alerts: [] }
+      - eval_time: 4m
+        alertname: OutboxBacklog
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-04", instance: "x:8000" }, exp_annotations: { summary: "Events of x:8000 are not sent" } }]
+  - name: ConsumerLagHigh stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'consumer_lag{instance="x:8000",job="dtps",consumer="risk-service"}', values: '100x60' }
+      - { series: 'events_processed_total{instance="x:8000",job="dtps",consumer="risk-service",event_type="a"}', values: '0+300x60' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: ConsumerLagHigh, exp_alerts: [] }
+  - name: ConsumerLagHigh fires
+    interval: 15s
+    input_series:
+      - { series: 'consumer_lag{instance="x:8000",job="dtps",consumer="risk-service"}', values: '100x60' }
+      - { series: 'events_processed_total{instance="x:8000",job="dtps",consumer="risk-service",event_type="a"}', values: '7x60' }
+    alert_rule_test:
+      - eval_time: 10m
+        alertname: ConsumerLagHigh
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-04", instance: "x:8000", consumer: "risk-service" }, exp_annotations: { summary: "risk-service is more than a minute behind" } }]
+  - name: ConsumerLagHigh fires for a consumer that never worked
+    interval: 15s
+    input_series:
+      - { series: 'consumer_lag{instance="x:8000",job="dtps",consumer="risk-service"}', values: '5x60' }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: ConsumerLagHigh, exp_alerts: [] }
+      - eval_time: 10m
+        alertname: ConsumerLagHigh
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-04", instance: "x:8000", job: "dtps", consumer: "risk-service" }, exp_annotations: { summary: "risk-service is more than a minute behind" } }]
+  - name: DlqNotEmpty stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'dlq_messages_total{instance="x:8000",job="dtps",consumer="risk-service"}', values: '3x40' }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: DlqNotEmpty, exp_alerts: [] }
+  - name: DlqNotEmpty fires
+    interval: 15s
+    input_series:
+      - { series: 'dlq_messages_total{instance="x:8000",job="dtps",consumer="risk-service"}', values: '0 0 0 1x40' }
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DlqNotEmpty
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-05", instance: "x:8000", job: "dtps", consumer: "risk-service" }, exp_annotations: { summary: "risk-service could not process an event" } }]
+  - name: DlqNotEmptyForMoneyOrAudit stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'dlq_messages_total{instance="x:8000",job="dtps",consumer="risk-service"}', values: '0 0 0 1x40' }
+    alert_rule_test:
+      - { eval_time: 2m, alertname: DlqNotEmptyForMoneyOrAudit, exp_alerts: [] }
+  - name: DlqNotEmptyForMoneyOrAudit fires
+    interval: 15s
+    input_series:
+      - { series: 'dlq_messages_total{instance="x:8000",job="dtps",consumer="reporting-audit"}', values: '0 0 0 1x40' }
+    alert_rule_test:
+      - eval_time: 2m
+        alertname: DlqNotEmptyForMoneyOrAudit
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-05", instance: "x:8000", job: "dtps", consumer: "reporting-audit" }, exp_annotations: { summary: "reporting-audit could not process an event" } }]
+  - name: RiskFallbackActive stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'risk_fallback_total{instance="x:8000",job="dtps",decision="APPROVE"}', values: '5x40' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: RiskFallbackActive, exp_alerts: [] }
+  - name: RiskFallbackActive fires
+    interval: 15s
+    input_series:
+      - { series: 'risk_fallback_total{instance="x:8000",job="dtps",decision="APPROVE"}', values: '0+1x40' }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RiskFallbackActive
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-08" }, exp_annotations: { summary: "Transfers are decided without the Risk Service" } }]
+  - name: RiskModelFails stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'risk_model_failures_total{instance="x:8000",job="dtps"}', values: '5x40' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: RiskModelFails, exp_alerts: [] }
+  - name: RiskModelFails fires
+    interval: 15s
+    input_series:
+      - { series: 'risk_model_failures_total{instance="x:8000",job="dtps"}', values: '0+1x40' }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: RiskModelFails
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-08", instance: "x:8000", job: "dtps" }, exp_annotations: { summary: "The active model gives no scores. The rules decide alone" } }]
+  - name: RiskScoreDrift stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'feature_psi{instance="x:8000",job="dtps",feature="amount_log"}', values: '0.2x100' }
+    alert_rule_test:
+      - { eval_time: 20m, alertname: RiskScoreDrift, exp_alerts: [] }
+  - name: RiskScoreDrift fires
+    interval: 15s
+    input_series:
+      - { series: 'feature_psi{instance="x:8000",job="dtps",feature="amount_log"}', values: '0.3x100' }
+    alert_rule_test:
+      - { eval_time: 10m, alertname: RiskScoreDrift, exp_alerts: [] }
+      - eval_time: 20m
+        alertname: RiskScoreDrift
+        exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-08", instance: "x:8000", job: "dtps", feature: "amount_log" }, exp_annotations: { summary: "amount_log differs a lot from the training" } }]

@@ -5,7 +5,9 @@ processors:
   batch: {}
 exporters:
   otlp_http/tempo: { endpoint: "http://tempo:4318" }
+  otlp_http/loki: { endpoint: "http://loki:3100/otlp" }
 service:
   telemetry: { logs: { level: warn } }
   pipelines:
     traces: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp_http/tempo] }
+    logs: { receivers: [otlp], processors: [memory_limiter, batch], exporters: [otlp_http/loki] }

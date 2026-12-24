@@ -111,6 +111,7 @@ class EventConsumer:
 
     def __init__(self, servers: str, service: str, subscription: Subscription, database: Database) -> None:
         self._name = subscription.name or service
+        DEAD.labels(self._name)  # starts at zero, otherwise the first one would not count as an increase
         self._subscription, self._database = subscription, database
         self._waiting: dict[tuple[str, int], tuple[float, Message]] = {}
         self._measured = 0.0

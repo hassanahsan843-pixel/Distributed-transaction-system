@@ -1,0 +1,102 @@
+# Alerts of Blueprint 15.5. `promtool test rules` runs alerts_test.yaml against them
+groups:
+  - name: money
+    rules:
+      - alert: LedgerInvariantBroken
+        expr: max(reconciliation_discrepancies_open{severity="CRITICAL"}) > 0 or increase(saga_already_captured_total[10m]) > 0
+        labels: { severity: critical, runbook: RB-01 }
+        annotations: { summary: "Records of money do not agree" }
+      - alert: ReconciliationStale
+        # Zero means that this process has not finished a run yet, for example after a restart
+        expr: time() - max(reconciliation_last_success_timestamp) > 900
+        for: 5m
+        labels: { severity: critical, runbook: RB-01 }
+        annotations: { summary: "The records of money have not been compared for 15 minutes" }
+      - alert: BackupStale
+        expr: time() - max(backup_last_success_timestamp) > 26 * 3600 or max(backup_wal_waiting) > 0 and time() - max(backup_wal_last_upload_timestamp) > 300
+        for: 5m
+        labels: { severity: critical, runbook: RB-06 }
+        annotations: { summary: "The newest backup is too old" }
+      - alert: SagaStuck
+        expr: max(saga_oldest_open_seconds) > 120
+        for: 30s
+        labels: { severity: critical, runbook: RB-02 }
+        annotations: { summary: "A transfer has not moved on for 2 minutes" }
+      - alert: TransactionFailureRateHigh
+        expr: sum(rate(transaction_status_total{status="FAILED"}[5m])) / sum(rate(transaction_status_total{status=~"COMPLETED|FAILED|REJECTED"}[5m])) > 0.01
+        for: 5m
+        labels: { severity: critical, runbook: RB-02 }
+        annotations: { summary: "More than 1% of the transactions fail" }
+
+  - name: service
+    rules:
+      - alert: ServiceDown
+        expr: up{job="dtps"} == 0
+        for: 1m
+        labels: { severity: critical, runbook: RB-03 }
+        annotations: { summary: "{{ $labels.instance }} does not answer" }
+      - alert: ApiErrorRateHigh
+        expr: sum by (instance) (rate(http_requests_total{status=~"5.."}[5m])) / sum by (instance) (rate(http_requests_total[5m])) > 0.01
+        for: 5m
+        labels: { severity: critical, runbook: RB-03 }
+        annotations: { summary: "More than 1% of the requests to {{ $labels.instance }} fail" }
+      - alert: ErrorBudgetBurnsFast
+        # 14.4 times the allowed rate of errors uses 2% of the budget of 30 days in one hour
+        expr: |
+          sum(rate(http_requests_total{status=~"5.."}[1h])) / sum(rate(http_requests_total[1h])) > 14.4 * 0.001
+            and sum(rate(http_requests_total{status=~"5.."}[5m])) / sum(rate(http_requests_total[5m])) > 14.4 * 0.001
+        for: 2m
+        labels: { severity: critical, runbook: RB-03 }
+        annotations: { summary: "The error budget of a month would be gone in about 2 days" }
+      - alert: LatencyHigh
+        expr: histogram_quantile(0.95, sum by (le) (rate(http_request_duration_seconds_bucket{method="POST", route="/api/v1/transactions"}[5m]))) > 0.3
+        for: 5m
+        labels: { severity: warning, runbook: RB-03 }
+        annotations: { summary: "5% of the new transfers wait longer than 300 ms for an answer" }
+      - alert: DbPoolSaturated
+        expr: db_connections_used / db_connections_limit > 0.9
+        for: 2m
+        labels: { severity: warning, runbook: RB-07 }
+        annotations: { summary: "{{ $labels.instance }} uses nearly all its database connections" }
+
+  - name: events
+    rules:
+      - alert: OutboxBacklog
+        expr: max by (instance) (outbox_oldest_seconds) > 60
+        for: 30s
+        labels: { severity: warning, runbook: RB-04 }
+        annotations: { summary: "Events of {{ $labels.instance }} are not sent" }
+      - alert: ConsumerLagHigh
+        # Waiting events divided by the speed of the last 5 minutes. Without any speed, every waiting event counts
+        expr: |
+          consumer_lag / on (consumer, instance) clamp_min(sum by (consumer, instance) (rate(events_processed_total[5m])), 0.001) > 60
+            or (consumer_lag > 0 unless on (consumer, instance) events_processed_total)
+        for: 3m
+        labels: { severity: warning, runbook: RB-04 }
+        annotations: { summary: "{{ $labels.consumer }} is more than a minute behind" }
+      - alert: DlqNotEmpty
+        expr: increase(dlq_messages_total[10m]) > 0
+        labels: { severity: warning, runbook: RB-05 }
+        annotations: { summary: "{{ $labels.consumer }} could not process an event" }
+      - alert: DlqNotEmptyForMoneyOrAudit
+        expr: increase(dlq_messages_total{consumer=~".*(ledger|audit).*"}[10m]) > 0
+        labels: { severity: critical, runbook: RB-05 }
+        annotations: { summary: "{{ $labels.consumer }} could not process an event" }
+
+  - name: risk
+    rules:
+      - alert: RiskFallbackActive
+        expr: sum(increase(risk_fallback_total[2m])) > 0
+        for: 2m
+        labels: { severity: warning, runbook: RB-08 }
+        annotations: { summary: "Transfers are decided without the Risk Service" }
+      - alert: RiskModelFails
+        expr: increase(risk_model_failures_total[5m]) > 0
+        for: 2m
+        labels: { severity: warning, runbook: RB-08 }
+        annotations: { summary: "The active model gives no scores. The rules decide alone" }
+      - alert: RiskScoreDrift
+        expr: feature_psi > 0.25
+        for: 15m
+        labels: { severity: warning, runbook: RB-08 }
+        annotations: { summary: "{{ $labels.feature }} differs a lot from the training" }

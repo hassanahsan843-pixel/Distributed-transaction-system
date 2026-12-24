@@ -41,6 +41,12 @@ case ${1:-e2e} in
       docker kill -s KILL dtps-risk-1 >/dev/null; echo "stopped risk"; report
       sleep 25
       docker start dtps-risk-1 >/dev/null; echo "started risk"; report
+    elif [ "${2:-}" = test_alerts.py ]; then
+      victims_all=()
+      docker kill -s KILL dtps-risk-1 dtps-ledger-1 dtps-kafka-1 >/dev/null; echo "stopped risk, ledger and kafka"; report
+      # The slowest alert needs 4 minutes: transfers without risk checks for 2 minutes, for another 2 minutes
+      sleep 300
+      docker start dtps-kafka-1 dtps-ledger-1 dtps-risk-1 >/dev/null; echo "started them again"; report
     elif [ "${2:-}" = test_restore.py ]; then
       victims_all=()
       docker kill -s KILL dtps-postgres-1 >/dev/null; echo "the database server and its data are lost"

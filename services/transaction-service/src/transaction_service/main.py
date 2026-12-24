@@ -57,7 +57,11 @@ async def saga(resources: Resources, stop: asyncio.Event) -> None:
 
 async def schedule(resources: Resources, stop: asyncio.Event) -> None:
     transactions: Transactions = resources.extra["transactions"]
-    await run_jobs(resources.db, [Job("expire_transactions", 5, transactions.expire)], stop)
+    await run_jobs(
+        resources.db,
+        [Job("expire_transactions", 5, transactions.expire), Job("measure_oldest", 15, transactions.measure_oldest)],
+        stop,
+    )
 
 
 service = Service(
