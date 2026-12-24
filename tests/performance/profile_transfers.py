@@ -38,8 +38,8 @@ async def main() -> None:
                 profile.disable()
             used = time.process_time() - used
             print(
-                f"{'profiled' if profile else 'plain'}: {used / count * 1000:.1f} ms of processor time for each transfer,"
-                f" {accepted / count * 1000:.1f} of them to accept it; {time.perf_counter() - wall:.1f} s in all"
+                f"{'profiled' if profile else 'plain'}: {used / count * 1000:.1f} ms of processor time for each"
+                f" transfer, {accepted / count * 1000:.1f} of them to accept it; {time.perf_counter() - wall:.1f} s"
             )
             if profile:
                 report(profile, count)
