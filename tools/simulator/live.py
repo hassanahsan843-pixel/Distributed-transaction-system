@@ -180,6 +180,7 @@ async def tokens(senders: int) -> None:
     people.sort(key=lambda p: p["email"])
     data = {"at": time.time() * 1000, "password": PASSWORD, "people": people, "accounts": everyone}
     (WORK / "load.json").write_text(json.dumps(data), "utf-8")
+    (WORK / "k6.json").unlink(missing_ok=True)  # the summary of an earlier load says nothing about the next one
     print(f"{len(people)} people are signed in and send to {len(everyone)} accounts")
 
 
@@ -210,7 +211,7 @@ def judge_transactions(label: str) -> None:
 def judge_requests() -> None:
     path = WORK / "k6.json"
     if not path.exists():
-        return
+        sys.exit("k6 left no summary, so the load did not run to its end")
     metrics = json.loads(path.read_text("utf-8"))
     codes = Counter({n: int(m["values"]["count"]) for n, m in metrics.items() if n.startswith("answers_")})
     print("answers:", ", ".join(f"{n.removeprefix('answers_')}: {c}" for n, c in sorted(codes.items()) if c))

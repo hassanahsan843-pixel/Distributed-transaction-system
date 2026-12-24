@@ -5,7 +5,8 @@ import exec from "k6/execution";
 import { Counter, Trend } from "k6/metrics";
 import { SharedArray } from "k6/data";
 
-const world = new SharedArray("world", () => [JSON.parse(open("/work/load.json"))]);
+// Reading an element copies it, so this one holds only what is small. With everybody in it, k6 ran out of memory
+const world = new SharedArray("world", () => { const { at, password } = JSON.parse(open("/work/load.json")); return [{ at, password }]; });
 const people = new SharedArray("people", () => JSON.parse(open("/work/load.json")).people);
 const accounts = new SharedArray("accounts", () => JSON.parse(open("/work/load.json")).accounts);
 const SITE = __ENV.SITE || "http://gateway:8080";

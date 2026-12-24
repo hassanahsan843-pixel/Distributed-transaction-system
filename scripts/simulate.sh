@@ -54,13 +54,16 @@ case ${1:-} in
       -e USERS="${USERS:-400}" "$image" run --quiet /tmp/workload.js)
     docker cp -q tools/simulator/workload.js "$k6:/tmp/workload.js"
     before=$(used)
-    docker start -a "$k6" || echo "k6 ended with an error"
+    code=0
+    # A load that ended early proves nothing, however well the system did until then
+    docker start -a "$k6" || { code=1; echo "k6 ended with an error: $(docker inspect -f 'code {{.State.ExitCode}}, out of memory: {{.State.OOMKilled}}' "$k6")"; }
     docker rm -f "$k6" >/dev/null
-    code=0; live settle "$label" | tee "${TMPDIR:-/tmp}/dtps-settle" || code=1
+    live settle "$label" | tee "${TMPDIR:-/tmp}/dtps-settle" || code=1
     all=$(sed -n 's/^transactions: //p' "${TMPDIR:-/tmp}/dtps-settle")
     echo "processor time for each transfer, with everything that follows from it and the idle time of the test:"
     join <(echo "$before") <(used) | awk -v n="${all:-0}" 'NF == 3 && n > 0 { t = ($3 - $2) / n / 1000; sum += t; printf "%8.1f ms  %s\n", t, $1 }
       END { printf "%8.1f ms  all\n", sum }' | sort -rn | head -14
+    [ $code = 0 ] || echo "NOT PASSED"
     exit $code
     ;;
   *) sed -n '2,8p' "$0"; exit 2 ;;
