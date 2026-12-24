@@ -34,7 +34,7 @@ docker run --rm --entrypoint cat -v dtps_secrets:/s:ro dtps-identity:local /s/id
 DTPS_OTLP_ENDPOINT=http://collector:4318 docker compose --profile core --profile obs up -d --wait
 ```
 
-Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources.
+Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources and two dashboards: transactions, and the platform.
 
 ## Tests
 
@@ -53,6 +53,10 @@ Grafana is at `http://localhost:3300`, with Prometheus and Tempo as data sources
 | `scripts/soak.sh` | Concurrency tests 20 times and 10,000 random operation sequences. About half an hour |
 | `scripts/benchmark.sh 10,20,40 12` | Transfers per second on the running stack |
 | `scripts/benchmark.sh ledger` | The ledger alone, on a PostgreSQL of its own |
+| `scripts/simulate.sh seed 200` | Registers 200 invented people with 400 accounts through the API. Without a number: 10,000 with 20,000 |
+| `scripts/simulate.sh load mixed 0.2 0.1` | Puts one of the [load shapes](../../tools/simulator/README.md) on the stack, here at 20% of its rate and 10% of its time. Ends with `PASSED` only if every rule holds and all counts agree |
+
+Two workflows on GitHub do the long measurements on a machine that does nothing else: `Measure` and `Full load`. Start them by hand, or push to a branch `measure/…` or `gate/…`.
 
 The first use builds the image `dtps-dev:local`: see [the toolchain check](../../tools/toolchain-check/README.md).
 
@@ -72,6 +76,8 @@ docker compose exec reporting python -c "import json, urllib.request as r; [prin
 | Compare all records of money | `POST /api/v1/admin/reconciliation/run` as FINANCE, then `GET` the run. It also runs every 5 minutes |
 | Test the newest backup | `scripts/restore.sh check`. The system keeps running |
 | Restore the databases | `scripts/restore.sh full`: see [RB-06](RB-06-RESTORE.md) |
+| Check the analytics | `docker compose run --rm --no-deps reporting check`. It also runs every 5 minutes, and a problem shows on the page |
+| Count the analytics again from the read models | `docker compose run --rm --no-deps reporting backfill` |
 | Build the read models again | `docker compose run --rm --no-deps reporting rebuild`. Safe while everything runs |
 
 ## Stop

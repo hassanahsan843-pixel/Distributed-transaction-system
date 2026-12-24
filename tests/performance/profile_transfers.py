@@ -13,7 +13,7 @@ from collections import Counter
 from bank import Bank, opened
 
 ROUNDS, PAIRS = 20, 10
-PACKAGE = re.compile(r"site-packages/([^/]+)|(dtps_kit/\w+|\w+_service)|python3\.14/([^/]+)")
+PACKAGE = re.compile(r"site-packages/([^/]+)|(dtps_kit/\w+|\w+_service)|python3\.14/(?!site-packages)([^/]+)")
 
 
 async def send(bank: Bank, accounts: list[str], rounds: int) -> None:
