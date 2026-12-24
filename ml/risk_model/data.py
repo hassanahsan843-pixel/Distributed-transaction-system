@@ -13,7 +13,7 @@ import pyarrow.parquet as pq
 from risk_features import FEATURE_VERSION, FEATURES, Past, Stream, Transfer, vector
 from risk_service.domain import Features, Rule, evaluate
 
-Array = np.ndarray[Any, np.dtype[Any]]
+type Array = np.ndarray[Any, np.dtype[Any]]
 TRAIN, VALIDATION, TEST = range(3)
 SHARES: Final = (0.70, 0.85)  # of the days: the end of training and of validation
 UNSEEN: Final = 0.2  # share of accounts whose transfers are never in training

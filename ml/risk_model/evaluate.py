@@ -9,14 +9,14 @@ from sklearn.metrics import average_precision_score, brier_score_loss, roc_auc_s
 
 from risk_model.data import Array
 
-REVIEW_AT_MOST: Final = 0.02  # share of honest transfers that a person may have to look at
+REVIEW_AIM: Final = 0.0175  # share of honest transfers that stop for a person. The gate allows 2%, so there is a margin
 REJECT_PRECISION: Final = 0.95
 
 
 def limits(score: Array, y: Array) -> dict[str, float]:
-    """Chosen on the validation data. `review` lets 2% of honest transfers through to people. From `reject` on,
+    """Chosen on the validation data. `review` stops 1.75% of honest transfers. From `reject` on,
     at least 95% of what is refused is fraud. Without such a limit, nothing is refused by the model alone."""
-    review = float(np.quantile(score[y == 0], 1 - REVIEW_AT_MOST))
+    review = float(np.quantile(score[y == 0], 1 - REVIEW_AIM))
     order = np.argsort(-score, kind="stable")
     precision = np.cumsum(y[order]) / np.arange(1, len(y) + 1)
     # Only where the score really changes. Equal scores get equal treatment

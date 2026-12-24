@@ -25,6 +25,7 @@ export type Schemas = {
   DataQuality: Reporting["schemas"]["DataQuality"];
   Report: Reporting["schemas"]["Report"];
   Review: Risk["schemas"]["Review"];
+  Models: Risk["schemas"]["Models"];
   Transaction: Transaction["schemas"]["Transaction"];
   TransactionDetail: Transaction["schemas"]["TransactionDetail"];
   ApprovalRequest: Transaction["schemas"]["ApprovalRequest"];

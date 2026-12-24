@@ -23,9 +23,9 @@ REVIEW_LIFE: Final = timedelta(hours=24)
 EPOCH: Final = datetime(1970, 1, 1, tzinfo=UTC)
 
 
-def microseconds(at: datetime | None) -> int | None:
+def microseconds(at: datetime) -> int:
     """Since 1970, as whole numbers. A float would lose the last digits."""
-    return None if at is None else (at - EPOCH) // timedelta(microseconds=1)
+    return (at - EPOCH) // timedelta(microseconds=1)
 
 
 @dataclass(frozen=True)

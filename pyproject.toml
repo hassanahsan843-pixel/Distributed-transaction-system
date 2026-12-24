@@ -112,7 +112,7 @@ explicit_package_bases = true
 python_version = "3.14"
 
 [[tool.mypy.overrides]]
-module = ["numpy.*", "pandas.*", "shap.*", "torch.*", "mlflow.*", "lightgbm.*", "skl2onnx.*", "onnxmltools.*", "sklearn.*", "onnxruntime.*"]
+module = ["numpy.*", "pandas.*", "shap.*", "torch.*", "mlflow.*", "lightgbm.*", "skl2onnx.*", "onnxmltools.*", "sklearn.*", "onnxruntime.*", "onnx.*", "pyarrow.*", "scipy.*"]
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]

@@ -17,7 +17,7 @@ from risk_features import FEATURE_VERSION, FEATURES
 
 FOLDER: Final = Path(__file__).parent / "models"
 REASONS: Final = 3
-Array = np.ndarray[Any, np.dtype[Any]]
+type Array = np.ndarray[Any, np.dtype[Any]]
 
 
 class UnusableModel(Exception):

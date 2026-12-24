@@ -11,7 +11,7 @@ from typing import Any, Final
 
 import numpy as np
 
-Array = np.ndarray[Any, np.dtype[Any]]
+type Array = np.ndarray[Any, np.dtype[Any]]
 HIDDEN: Final = (32, 16)
 
 

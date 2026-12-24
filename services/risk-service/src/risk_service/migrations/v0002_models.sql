@@ -1,3 +1,4 @@
+-- Source: docs/implementation/TECHNICAL-BLUEPRINT.md section 3. A test compares the two.
 ALTER TABLE risk_assessments ADD COLUMN vector double precision[];
 ALTER TABLE risk_assessments ADD COLUMN explanation jsonb NOT NULL DEFAULT '[]'::jsonb;
 CREATE INDEX risk_assessments_time_idx ON risk_assessments (created_at);

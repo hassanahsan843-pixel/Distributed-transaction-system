@@ -86,11 +86,9 @@ def test_request_objects_refuse_unknown_fields() -> None:
 
 def test_paths_match_the_blueprint() -> None:
     section = BLUEPRINT.split("### 4.3 Public endpoints")[1].split("### 4.4")[0]
-    later = re.compile(r"/risk/models\b")
     documented = {
         (m.lower(), "/api/v1" + re.sub(r"{\w+}", "{}", p))
         for m, p in re.findall(r"`(GET|POST|PUT|PATCH|DELETE) (/[^`]+)`", section)
-        if not later.search(p)
     }
     internal = BLUEPRINT.split("### 4.5 Internal endpoints")[1].split("## 5.")[0]
     documented |= {

@@ -8,12 +8,14 @@ Writes a folder for the chosen model (model.onnx and card.json), and report.json
 import argparse
 import hashlib
 import json
+import os
 import platform
 import time
 from pathlib import Path
 from typing import Any
 
 import lightgbm
+import mlflow
 import numpy as np
 import sklearn
 from risk_features import FEATURE_VERSION, FEATURES
@@ -21,7 +23,8 @@ from risk_model.data import TEST, TRAIN, VALIDATION, Array, Data, load, shipped_
 from risk_model.evaluate import at_limit, better_by, calibration, limits, quality, reliability
 from risk_model.export import as_onnx
 from risk_model.models import Trained, everything
-from risk_service.model import Model, shares
+from risk_service.model import Model, cards, shares
+from risk_service.model import load as load_model
 
 RULES = Path("services/risk-service/src/risk_service/migrations")
 FALSE_POSITIVES_AT_MOST = 0.02
@@ -128,7 +131,7 @@ def study(data: Data, seed: int) -> tuple[dict[str, Any], bytes, dict[str, Any]]
     served, content, facts = card(best, data, {"gradient boosting": "gb", "neural network": "nn"}.get(best.name, "ml"))
     score = served.scores(data.x[test])
     expected = scores[best.name]
-    found = quality(score, y, cases) | {
+    found: dict[str, Any] = quality(score, y, cases) | {
         "at_review": at_limit(score, y, served.review),
         "at_reject": at_limit(score, y, served.reject),
         "calibration": reliability(score, y),
@@ -161,9 +164,15 @@ def study(data: Data, seed: int) -> tuple[dict[str, Any], bytes, dict[str, Any]]
         found["explanations"] = explanations(best, served, data.x[test][flagged])
         gain = best.inner.feature_importance("gain")
         found["importance"] = {f: float(g / gain.sum()) for f, g in zip(FEATURES, gain, strict=True)}
+    # An earlier model of this release must be beaten, too
+    for version, earlier in cards().items():
+        if version != facts["version"] and earlier["feature_version"] == FEATURE_VERSION:
+            old = load_model(version, earlier["sha256"]).scores(data.x[test])
+            found.setdefault("better_than_earlier_95", {})[version] = better_by(score, old, y, cases)
     gate = {
+        "better_than_earlier": all(low > 0 for low, _ in found.get("better_than_earlier_95", {}).values()),
         "better_than_rules": found["better_than_rules_95"][0] > 0,
-        "few_false_positives": found["at_review"]["false_positive_rate"] <= FALSE_POSITIVES_AT_MOST * 1.1,
+        "few_false_positives": found["at_review"]["false_positive_rate"] <= FALSE_POSITIVES_AT_MOST,
         "fast": found["latency"]["p95_ms"] < 20,
         "same_as_training": found["largest_difference_to_training"] < 1e-3,
     }
@@ -196,11 +205,38 @@ def study(data: Data, seed: int) -> tuple[dict[str, Any], bytes, dict[str, Any]]
     return report, content, facts
 
 
+def record(registry: Path, report: dict[str, Any], facts: dict[str, Any], folder: Path) -> None:
+    """One run in MLflow for each model, so different trainings can be compared: `mlflow ui --backend-store-uri ...`"""
+    mlflow.set_tracking_uri(f"sqlite:///{registry.resolve()}")
+    if mlflow.get_experiment_by_name("risk") is None:
+        mlflow.create_experiment("risk", artifact_location=(registry.parent / "artifacts").resolve().as_uri())
+    mlflow.set_experiment("risk")
+    for name, found in report["models"].items():
+        chosen = name == report["chosen"]
+        with mlflow.start_run(run_name=f"{name} {facts['trained_from']['data'][:8]}"):
+            mlflow.log_params(found["parameters"] | {"seed": facts["trained_from"]["seed"]})
+            mlflow.log_metrics({k: found[k] for k in ("validation_pr_auc", "pr_auc", "roc_auc")})
+            mlflow.log_metrics({f"review_{k}": v for k, v in found["at_review"].items() if isinstance(v, float)})
+            mlflow.set_tags(
+                {
+                    "data": facts["trained_from"]["data"],
+                    "commit": os.environ.get("COMMIT", "unknown"),
+                    "feature_version": FEATURE_VERSION,
+                    "chosen": str(chosen),
+                    "gate_passed": str(chosen and report["gate"]["passed"]),
+                }
+            )
+            if chosen:
+                mlflow.set_tag("version", facts["version"])
+                mlflow.log_artifacts(str(folder), "model")
+
+
 def main() -> None:
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     parser.add_argument("--data", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
     parser.add_argument("--seed", type=int, default=1)
+    parser.add_argument("--registry", type=Path, default=Path("ml/models/registry.db"), help="MLflow database")
     given = parser.parse_args()
     started = time.monotonic()
     data = load(given.data, shipped_rules(RULES), given.seed)
@@ -212,6 +248,7 @@ def main() -> None:
     (folder / "card.json").write_text(json.dumps(facts, indent=1) + "\n", "utf-8")
     (given.out / "report.json").write_text(json.dumps(report, indent=1) + "\n", "utf-8")
     print(json.dumps({k: v for k, v in report.items() if k != "network_training"}, indent=1))
+    record(given.registry, report, facts, folder)
     result = "passed" if report["gate"]["passed"] else "NOT passed"
     print(f"{facts['version']}: gate {result}, {time.monotonic() - started:.0f} s")
 

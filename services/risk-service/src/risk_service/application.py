@@ -98,9 +98,13 @@ async def load_past(connection: AsyncConnection, transfer: Transfer) -> Past:
         )
     ).one()
     found = row._asdict()
-    times = {name: microseconds(found.pop(name)) for name in ("last_activity", "opened")}
-    known = found.pop("known_recipient")
-    return Past(**{name: int(value) for name, value in found.items()}, known_recipient=known, **times)
+    last, opened, known = (found.pop(name) for name in ("last_activity", "opened", "known_recipient"))
+    return Past(
+        **{name: int(value) for name, value in found.items()},
+        known_recipient=known,
+        last_activity=microseconds(last) if last else None,
+        opened=microseconds(opened) if opened else None,
+    )
 
 
 @dataclass(frozen=True)
