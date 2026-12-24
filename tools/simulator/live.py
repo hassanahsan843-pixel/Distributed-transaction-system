@@ -200,6 +200,7 @@ def judge_transactions(label: str) -> None:
     print("| Status | Reason | Transactions |\n|---|---|---|")
     for status, reason, number in rows:
         print(f"| {status} | {reason} | {number} |")
+    print(f"transactions: {sum(row[2] for row in rows)}")
     if times and times[0]:
         p50, p95, p99 = times[2]
         print(f"completed {times[0]} in {times[1]:.0f} s = {times[0] / max(float(times[1]), 1):.1f} per second")

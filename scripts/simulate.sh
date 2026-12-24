@@ -23,6 +23,13 @@ live() {
   docker rm -f "$name" >/dev/null; return $code
 }
 
+# Processor time that each container has used so far, in microseconds. It says more than response times, which depend
+# on what else the computer does
+used() {
+  docker compose --profile core ps --format '{{.Name}}' | sort | xargs -P 6 -I{} sh -c \
+    'printf "%s %s\n" "{}" "$(docker exec {} sh -c "sed -n \"s/^usage_usec //p\" /sys/fs/cgroup/cpu.stat" 2>/dev/null)"' | sort
+}
+
 case ${1:-} in
   seed)
     people=${2:-10000} accounts=${3:-$((${2:-10000} * 2))}
@@ -46,9 +53,15 @@ case ${1:-} in
     k6=$(docker create --network dtps_edge -m 1500m -v "$volume:/work" -e PROFILE="$profile" -e SCALE="$scale" -e TIME="$time" -e LABEL="$label" \
       -e USERS="${USERS:-400}" "$image" run --quiet /tmp/workload.js)
     docker cp -q tools/simulator/workload.js "$k6:/tmp/workload.js"
+    before=$(used)
     docker start -a "$k6" || echo "k6 ended with an error"
     docker rm -f "$k6" >/dev/null
-    live settle "$label"
+    code=0; live settle "$label" | tee "${TMPDIR:-/tmp}/dtps-settle" || code=1
+    all=$(sed -n 's/^transactions: //p' "${TMPDIR:-/tmp}/dtps-settle")
+    echo "processor time for each transfer, with everything that follows from it and the idle time of the test:"
+    join <(echo "$before") <(used) | awk -v n="${all:-0}" 'NF == 3 && n > 0 { t = ($3 - $2) / n / 1000; sum += t; printf "%8.1f ms  %s\n", t, $1 }
+      END { printf "%8.1f ms  all\n", sum }' | sort -rn | head -14
+    exit $code
     ;;
   *) sed -n '2,8p' "$0"; exit 2 ;;
 esac
