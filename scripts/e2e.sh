@@ -50,6 +50,13 @@ case ${1:-e2e} in
       # The slowest alert needs 4 minutes: transfers without risk checks for 2 minutes, for another 2 minutes
       sleep 300
       docker start dtps-kafka-1 dtps-ledger-1 dtps-risk-1 >/dev/null; echo "started them again"; report
+    elif [ "${2:-}" = test_rotation.py ]; then
+      victims_all=()
+      step() { until docker exec "$name" test -f "/tmp/ready-$1" 2>/dev/null || ! alive; do sleep 0.5; done; }
+      scripts/rotate.sh signing-key; echo "new signing key"; report
+      step 2; scripts/rotate.sh signing-key --leaked; echo "new signing key, the old one had leaked"; report
+      step 3; scripts/rotate.sh passwords; echo "new passwords"
+      report
     elif [ "${2:-}" = test_restore.py ]; then
       victims_all=()
       docker kill -s KILL dtps-postgres-1 >/dev/null; echo "the database server and its data are lost"

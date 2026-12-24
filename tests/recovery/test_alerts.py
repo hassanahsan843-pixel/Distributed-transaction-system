@@ -18,7 +18,6 @@ from e2e.client import (
     customer,
     database,
     employee,
-    finished,
     funded_account,
     kill_rounds,
     mails,
@@ -132,8 +131,23 @@ async def test_faults_raise_alerts_that_reach_a_person() -> None:
 
         # Everything is back: no transfer is lost, and all alerts end
         assert len(sent) >= 10
-        for identifier in sent:
-            assert (await finished(ana, identifier, 180))["status"] == "COMPLETED"
+        statuses: dict[str, int] = {}
+
+        async def all_completed() -> bool | None:
+            # From the database, because hundreds of questions to the API would rightly be refused
+            with psycopg.connect(database("transaction"), autocommit=True) as connection:
+                rows = connection.execute(
+                    "SELECT status, count(*) FROM transactions WHERE id = ANY(%s) GROUP BY status",
+                    ([uuid.UUID(hex=i.removeprefix("txn_")) for i in sent],),
+                ).fetchall()
+            statuses.clear()
+            statuses.update(rows)
+            return statuses == {"COMPLETED": len(sent)} or None
+
+        try:
+            await until(all_completed, 180)
+        except TimeoutError:
+            raise AssertionError(f"{len(sent)} were accepted, and now they are {statuses}") from None
         await told("RESOLVED", first | second, 900)
 
 

@@ -48,6 +48,7 @@ Alerts work without the profile `obs`. They arrive as emails to `operators@dtps.
 | [RB-06](RB-06-RESTORE.md) | Restore the databases |
 | [RB-07](RB-07-DATABASE-SATURATION.md) | The database cannot keep up |
 | [RB-08](RB-08-RISK-MODEL.md) | The Risk Service or its model |
+| [RB-10](RB-10-ROTATION.md) | Change keys and passwords, or one has leaked |
 
 `scripts/look.sh SERVICE "SELECT …"` asks a database a question and cannot change it.
 
@@ -65,6 +66,7 @@ Alerts work without the profile `obs`. They arrive as emails to `operators@dtps.
 | `scripts/e2e.sh recovery test_events.py` | Transfers without Kafka and mail, then consumers that die again and again |
 | `scripts/e2e.sh recovery test_risk.py` | Transfers without the Risk Service: fallback rules, then a later assessment |
 | `scripts/e2e.sh recovery test_alerts.py` | Breaks parts of the system and waits until each alert has arrived as an email, and has ended |
+| `scripts/e2e.sh recovery test_rotation.py` | Changes the signing key and all passwords while people are signed in |
 | `scripts/e2e.sh recovery test_restore.py` | Loses the database server under load and restores it from the backup. Prints RPO and RTO |
 | `scripts/soak.sh` | Concurrency tests 20 times and 10,000 random operation sequences. About half an hour |
 | `scripts/benchmark.sh 10,20,40 12` | Transfers per second on the running stack |

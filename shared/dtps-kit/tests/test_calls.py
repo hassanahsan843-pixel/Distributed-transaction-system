@@ -8,8 +8,11 @@ from typing import Any
 from uuid import uuid4
 
 import httpx
+import jwt
 import pytest
+from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from dtps_kit import local_secrets
+from dtps_kit.auth import RemoteKeys
 from dtps_kit.context import NetworkCallInTransaction, in_transaction
 from dtps_kit.errors import ApiError
 from dtps_kit.http import CircuitBreaker, Refused, ServiceClient, ServiceTokens, UnknownOutcome
@@ -148,3 +151,61 @@ def test_local_secrets_are_kept_and_separated(tmp_path: Path, monkeypatch: pytes
     owner_password = first["vault/account_owner"]
     assert not any(owner_password in v for k, v in first.items() if k.startswith(("account/", "ledger", "identity")))
     assert stat.S_IMODE((tmp_path / "account/dtps_database_url").stat().st_mode) == 0o400
+
+
+def test_rotation_changes_what_it_should_and_nothing_else(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr("dtps_kit.local_secrets.os.chown", lambda *_: None)
+
+    def read() -> dict[str, str]:
+        return {p.relative_to(tmp_path).as_posix(): p.read_text("utf-8") for p in tmp_path.rglob("*") if p.is_file()}
+
+    def changed(before: dict[str, str]) -> set[str]:
+        after = read()
+        return {k for k in before.keys() | after.keys() if before.get(k) != after.get(k)}
+
+    local_secrets.main([str(tmp_path)])
+    first = read()
+    local_secrets.main(["rotate", str(tmp_path), "signing-key"])
+    keys = {"identity/dtps_signing_key", "identity-setup/dtps_signing_key"}
+    assert changed(first) == keys | {"identity/dtps_previous_public_key"}
+    second = read()
+    assert "PRIVATE" not in second["identity/dtps_previous_public_key"]
+    local_secrets.main(["rotate", str(tmp_path), "signing-key", "--leaked"])
+    assert "identity/dtps_previous_public_key" not in read()
+
+    third = read()
+    local_secrets.main(["rotate", str(tmp_path), "passwords"])
+    kept = {"postgres/password", "bootstrap/admin_url", "identity-setup/dtps_admin_password"} | keys
+    assert changed(third) == third.keys() - kept
+    with pytest.raises(SystemExit):
+        local_secrets.main(["rotate", str(tmp_path), "everything"])
+
+
+async def test_a_withdrawn_key_stops_working_and_an_outage_of_identity_does_not(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    now, up = [1000.0], [True]
+    monkeypatch.setattr("dtps_kit.auth.time.monotonic", lambda: now[0])
+    key = Ed25519PrivateKey.generate().public_key()
+    published = [jwt.algorithms.OKPAlgorithm.to_jwk(key, as_dict=True) | {"kid": k} for k in ("old", "new")]
+    asked = []
+
+    def identity(request: httpx.Request) -> httpx.Response:
+        asked.append(request)
+        return httpx.Response(200, json={"keys": published}) if up[0] else httpx.Response(503)
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(identity)) as http:
+        keys = RemoteKeys("http://identity:8000", http)
+        assert await keys.key("old")
+        assert await keys.key("old")
+        assert len(asked) == 1, "a known key is not asked for each time"
+        up[0] = False
+        now[0] += 400
+        assert await keys.key("old"), "Identity is down, so what is known still counts"
+        assert await keys.key("old")
+        assert len(asked) == 2, "and not every request waits for Identity"
+        up[0] = True
+        published.pop(0)
+        now[0] += 400
+        assert await keys.key("old") is None, "it was withdrawn"
+        assert await keys.key("new")

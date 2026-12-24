@@ -1,6 +1,9 @@
 """Creates random secrets for the local Compose stack, so that the repository contains none.
 
 Each service has its own folder and sees only that one. Files that exist are kept.
+
+    python -m dtps_kit.local_secrets ROOT [VOLUME ...]            creates what is missing
+    python -m dtps_kit.local_secrets rotate ROOT WHAT [--leaked]   see scripts/rotate.sh and RB-10
 """
 
 import hashlib
@@ -95,7 +98,46 @@ def create(root: Path) -> None:
     _keep(root / "identity-setup/dtps_admin_password", secrets.token_urlsafe(18))
 
 
+# The administrator of the database is changed by hand, see RB-10. The first administrator changes the own password
+STAYS = {"postgres/password", "bootstrap/admin_url", "identity-setup/dtps_admin_password"}
+SIGNING = ("identity/dtps_signing_key", "identity-setup/dtps_signing_key")
+PREVIOUS = "identity/dtps_previous_public_key"
+
+
+def rotate_signing_key(root: Path, leaked: bool) -> None:
+    """Tokens of the old key stay valid until they end, except when somebody else may have the key."""
+    old = serialization.load_pem_private_key((root / SIGNING[0]).read_bytes(), password=None)
+    public = old.public_key().public_bytes(serialization.Encoding.PEM, serialization.PublicFormat.SubjectPublicKeyInfo)
+    for name in (PREVIOUS, *SIGNING):
+        (root / name).unlink(missing_ok=True)
+    if not leaked:
+        _keep(root / PREVIOUS, public.decode())
+    key = _signing_key()
+    for name in SIGNING:
+        _keep(root / name, key)
+
+
+def rotate_passwords(root: Path) -> None:
+    """New passwords of all roles, services and storage users. The next start of the stack tells the servers."""
+    for path in sorted(p for p in root.rglob("*") if p.is_file()):
+        if path.relative_to(root).as_posix() not in {*STAYS, *SIGNING, PREVIOUS}:
+            path.unlink()
+    create(root)
+
+
+def main(arguments: list[str]) -> None:
+    match arguments:
+        case ["rotate", root, "signing-key", *rest] if rest in ([], ["--leaked"]):
+            rotate_signing_key(Path(root), leaked=bool(rest))
+        case ["rotate", root, "passwords"]:
+            rotate_passwords(Path(root))
+        case ["rotate", *_]:
+            sys.exit("rotate ROOT signing-key [--leaked] | rotate ROOT passwords")
+        case [root, *volumes]:
+            create(Path(root))
+            for folder in volumes:  # volumes that PostgreSQL must be able to write to
+                os.chown(folder, POSTGRES_USER, POSTGRES_USER)
+
+
 if __name__ == "__main__":
-    create(Path(sys.argv[1]))
-    for folder in sys.argv[2:]:  # volumes that PostgreSQL must be able to write to
-        os.chown(folder, POSTGRES_USER, POSTGRES_USER)
+    main(sys.argv[1:])

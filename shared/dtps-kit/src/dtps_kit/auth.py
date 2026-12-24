@@ -90,22 +90,28 @@ class KeySource(Protocol):
 
 
 class RemoteKeys:
-    """Public keys from Identity. Known keys keep working when Identity is down."""
+    """Public keys from Identity. Known ones outlive an outage of it, and end soon after it withdraws them."""
+
+    AGAIN = 300.0
 
     def __init__(self, url: str, http: httpx.AsyncClient) -> None:
         self._url, self._http = f"{url.rstrip('/')}/.well-known/jwks.json", http
         self._keys: dict[str, Any] = {}
-        self._checked = float("-inf")
+        self._checked = self._tried = float("-inf")
 
     async def key(self, kid: str) -> Any:
-        if kid not in self._keys and time.monotonic() - self._checked > 5:
+        now = time.monotonic()
+        known = kid in self._keys
+        if now - self._checked > (self.AGAIN if known else 5) and not (known and now - self._tried < 10):
+            self._tried = now  # while Identity is down, only one request in ten seconds waits for it
             try:
                 response = await self._http.get(self._url, timeout=1)
                 response.raise_for_status()
                 self._keys = {k["kid"]: jwt.PyJWK(k, algorithm="EdDSA").key for k in response.json()["keys"]}
                 self._checked = time.monotonic()
             except (httpx.HTTPError, ValueError, KeyError, jwt.PyJWTError) as error:
-                raise unavailable("Sign-in cannot be verified at the moment") from error
+                if not known:
+                    raise unavailable("Sign-in cannot be verified at the moment") from error
         return self._keys.get(kid)
 
 
