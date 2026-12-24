@@ -86,7 +86,7 @@ async def settle_person(http: httpx.AsyncClient, finance: Person, number: int, g
             raise RuntimeError(f"{person.email} cannot sign in: {found.text}")
     accounts = {}
     for index, amount in given["accounts"].items():
-        key = {"Idempotency-Key": f"sim-{run}-{index}"}
+        key = {"Idempotency-Key": f"simulated-account-{run}-{index}"}
         body = {"type": "CHECKING", "currency": "USD", "display_name": f"Account {index}"}
         opened = await ask(http, "POST", "/api/v1/accounts", person, json=body, headers=key)
         if opened.status_code != 201:

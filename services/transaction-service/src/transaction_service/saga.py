@@ -261,7 +261,7 @@ class Orchestrator:
         """Ends the transaction. The limit is given back at once, a possible hold in the next step."""
 
         async def work(connection: AsyncConnection) -> Any:
-            row = await change_status(connection, saga.transaction, status, reason)
+            row = await change_status(connection, await self._begun(connection, saga), status, reason)
             await release_limits(connection, row.id)
             return row
 
@@ -296,8 +296,19 @@ class Orchestrator:
 
     # Steps
 
+    @staticmethod
+    async def _begun(connection: AsyncConnection, saga: Saga) -> Any:
+        """A transaction that was only accepted so far begins in the same unit of work as its next status."""
+        row = saga.transaction
+        return await change_status(connection, row, "VALIDATING") if row.status == "PENDING" else row
+
     async def _start(self, saga: Saga) -> None:
-        await self._save(saga, "VALIDATE", lambda c: change_status(c, saga.transaction, "VALIDATING"))
+        """Usually the first check answers at once, and its result is saved together with the start."""
+        try:
+            await self._validate(saga)
+        except NotNow:
+            await self._save(saga, "VALIDATE", lambda c: self._begun(c, saga))
+            raise
 
     async def _validate(self, saga: Saga) -> None:
         row = saga.transaction
@@ -315,7 +326,7 @@ class Orchestrator:
         }
 
         async def work(connection: AsyncConnection) -> Any:
-            changed = await change_status(connection, row, "RISK_CHECK", **owners)
+            changed = await change_status(connection, await self._begun(connection, saga), "RISK_CHECK", **owners)
             if row.type == "TRANSFER" and not await reserve_limit(
                 connection, "DAILY", row, Decimal(answer["daily_limit"])
             ):
@@ -421,7 +432,16 @@ class Orchestrator:
                     "journal_id": decode("jrn", answer["journal_id"]),
                     "posted_at": datetime.fromisoformat(answer["posted_at"]),
                 }
-                await self._save(saga, "FINALISE", lambda c: change_status(c, saga.transaction, "POSTED", **values))
+                if saga.transaction.reverses_transaction_id:  # the original has to be locked first
+                    await self._save(saga, "FINALISE", lambda c: change_status(c, saga.transaction, "POSTED", **values))
+                    return
+
+                async def complete(connection: AsyncConnection) -> Any:
+                    row = await change_status(connection, saga.transaction, "POSTED", **values)
+                    return await change_status(connection, row, "COMPLETED", completed_at=datetime.now(UTC))
+
+                await self._save(saga, "DONE", complete, status="COMPLETED")
+                self._completed(saga)
             case "INSUFFICIENT_FUNDS" | "ACCOUNT_NOT_ACTIVE" | "DESTINATION_UNAVAILABLE" as reason:
                 await self._refuse(saga, "REJECTED", reason, hold_possible=True)
             case "HOLD_NOT_ACTIVE":
@@ -454,6 +474,11 @@ class Orchestrator:
             return await change_status(connection, row, "COMPLETED", completed_at=datetime.now(UTC))
 
         await self._save(saga, "DONE", work, status="COMPLETED")
+        self._completed(saga)
+
+    @staticmethod
+    def _completed(saga: Saga) -> None:
+        row = saga.transaction
         TOTAL_TIME.labels(row.type).observe((datetime.now(UTC) - row.created_at).total_seconds())
 
     async def _compensate(self, saga: Saga) -> None:

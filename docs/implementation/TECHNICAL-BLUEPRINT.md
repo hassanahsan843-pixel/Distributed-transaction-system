@@ -1399,13 +1399,13 @@ COMMIT      -- deferred triggers verify the journal here
 
 | Step | Action | Success | Business refusal | Unknown result |
 |---|---|---|---|---|
-| `START` | `PENDING` → `VALIDATING` | `VALIDATE` | – | – |
+| `START` | The first try of `VALIDATE`, saved in one transaction with `PENDING` → `VALIDATING` | `RISK_CHECK`, `RISK` | `REJECTED` | `VALIDATING`, then retry as `VALIDATE` |
 | `VALIDATE` | Account check, daily limit | `RISK_CHECK`, `RISK` | `REJECTED` | Retry; after 10 min `FAILED` |
 | `RISK` | Assess | `RESERVE` | `REJECTED` | Fallback policy |
 | `RESERVE` | Place hold | Approve: `PROCESSING`, `POST`. Review: `UNDER_REVIEW`, `AWAIT_REVIEW` | `REJECTED`, compensate | Retry; after 10 min `FAILED`, compensate |
 | `AWAIT_REVIEW` | Parked, no worker used | Approved: `PROCESSING`, `POST` | `REJECTED`, `CANCELLED`, `EXPIRED`, compensate | – |
-| `POST` (pivot) | Set `post_attempted`, post | `POSTED`, `FINALISE` | `REJECTED` or `FAILED`, compensate | **Retry without limit, alert after 2 min** |
-| `FINALISE` | `COMPLETED`; for a reversal, original → `REVERSED` in the same transaction | `DONE` | – | Retry |
+| `POST` (pivot) | Set `post_attempted`, post | `POSTED` and `COMPLETED` in one transaction. For a reversal `POSTED`, then `FINALISE` | `REJECTED` or `FAILED`, compensate | **Retry without limit, alert after 2 min** |
+| `FINALISE` | Only a reversal: `COMPLETED`, and original → `REVERSED` in the same transaction | `DONE` | – | Retry |
 | `COMPENSATE` | Release hold, release limits | `DONE` | `ALREADY_CAPTURED`: critical alert, reconciliation case | Retry without limit |
 
 For an approved transfer the status is `RISK_CHECK` during `RISK`, and `PROCESSING` from the start of `RESERVE`. For a review the status stays `RISK_CHECK` until the hold is active.

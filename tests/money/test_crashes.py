@@ -7,7 +7,7 @@ from datetime import UTC, datetime, timedelta
 
 import httpx
 import pytest
-from bank import Bank, opened
+from bank import CHECKER, Bank, opened
 from transaction_service import saga
 
 pytestmark = pytest.mark.docker
@@ -30,7 +30,6 @@ CRASHES = [
     "saga.before_post",
     "saga.after_ledger_post",
     "saga.after_post",
-    "saga.after_finalise",
     "saga.before_save_compensate",
     "saga.after_compensate",
 ]
@@ -53,17 +52,50 @@ async def test_crash_at_every_point(bank: Bank, monkeypatch: pytest.MonkeyPatch,
     a, b = await bank.account("100.00"), await bank.account()
     ok, refused = await bank.transfer(a, b, "60.00"), await bank.transfer(b, a, "1000.00")
     monkeypatch.setattr(saga, "failpoint", crash)
-    async with bank.working():
-        for _ in range(200):
-            if crashed:
-                break
-            await asyncio.sleep(0.02)
+    if point == "saga.after_validate":  # a step of its own only after the first check had no answer
+        first = iter([True] * 6)
+        bank.network.fault = lambda _: "lose_answer" if next(first, False) else None
+    await until_crashed(bank, crashed)
     assert crashed == [point]
     await bank.lose_leases()
     await bank.settle()
     assert await bank.outcome(ok) == ("COMPLETED", None)
     assert await bank.outcome(refused) == ("REJECTED", "INSUFFICIENT_FUNDS")
     assert (await bank.balance(a), await bank.balance(b)) == ("40.00", "60.00")
+
+
+async def until_crashed(bank: Bank, crashed: list[str]) -> None:
+    async with bank.working():
+        for _ in range(500):
+            if crashed:
+                break
+            await asyncio.sleep(0.02)
+
+
+@pytest.mark.parametrize("point", ["saga.after_post", "saga.after_finalise"])
+async def test_crash_at_the_end_of_a_reversal(bank: Bank, monkeypatch: pytest.MonkeyPatch, point: str) -> None:
+    """A reversal also changes its original, so its posting and its completion are saved one after the other."""
+    crashed: list[str] = []
+
+    def crash(name: str) -> None:
+        if name == point and not crashed:
+            crashed.append(name)
+            raise ProcessDied
+
+    a, b = await bank.account("100.00"), await bank.account()
+    original = await bank.transfer(a, b, "60.00")
+    await bank.settle()
+    request = await bank.finance(f"transactions/{original}/reverse", {"reason": "Sent by mistake"})
+    path = f"transaction-approvals/{request.json()['id']}/approve"
+    reversal = (await bank.finance(path, {"reason": "Correct"}, CHECKER)).json()["transaction_id"]
+    monkeypatch.setattr(saga, "failpoint", crash)
+    await until_crashed(bank, crashed)
+    assert crashed == [point]
+    await bank.lose_leases()
+    await bank.settle()
+    assert await bank.outcome(reversal) == ("COMPLETED", None)
+    assert (await bank.outcome(original))[0] == "REVERSED"
+    assert (await bank.balance(a), await bank.balance(b)) == ("100.00", "0.00")
 
 
 async def test_two_workers_with_one_workflow(bank: Bank) -> None:

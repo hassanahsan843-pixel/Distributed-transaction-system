@@ -102,7 +102,7 @@ export function Analytics() {
               <Bars title="Time to complete, 95%" points={series.points} value={(p) => p.latency_p95_ms} show={seconds} />
               <Bars title={`Refused or failed per ${step}`} points={series.points} value={(p) => p.rejected + p.failed} show={(n) => whole(n)} />
             </div>
-            <details><summary className="cursor-pointer py-2 font-medium">All values as a table</summary>
+            <details className="min-w-0"><summary className="cursor-pointer py-2 font-medium">All values as a table</summary>
               <Table caption="Transactions over time" rows={[...series.points].reverse()} id={(p) => p.at} columns={[{ name: "From", cell: (p) => formatTime(p.at) }, { name: "Created", right: true, cell: (p) => whole(p.created) }, { name: "Completed", right: true, cell: (p) => whole(p.completed) }, { name: "Refused", right: true, cell: (p) => whole(p.rejected) }, { name: "Failed", right: true, cell: (p) => whole(p.failed) }, { name: "Completed value", right: true, cell: (p) => formatMoney(p.completed_value, "USD") }, { name: "Time to complete, 95%", right: true, cell: (p) => (p.latency_p95_ms === null ? "–" : seconds(p.latency_p95_ms)) }]} />
             </details>
           </>
