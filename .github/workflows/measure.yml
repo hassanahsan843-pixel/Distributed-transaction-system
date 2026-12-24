@@ -61,6 +61,11 @@ jobs:
       - run: scripts/simulate.sh load constant 0.09 0.1
       - run: scripts/simulate.sh load constant 0.12 0.1
       - run: scripts/simulate.sh load constant 0.18 0.1
+      - name: What the database waits for at the highest rate
+        run: |
+          (sleep 25; scripts/waits.sh 20 > /tmp/waits.txt 2>&1) &
+          scripts/simulate.sh load constant 0.12 0.1
+          cat /tmp/waits.txt
 
   profile:
     # Where the processor time of a transfer goes, for each package
