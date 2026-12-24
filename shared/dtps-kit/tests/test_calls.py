@@ -165,17 +165,29 @@ def test_rotation_changes_what_it_should_and_nothing_else(tmp_path: Path, monkey
 
     local_secrets.main([str(tmp_path)])
     first = read()
-    local_secrets.main(["rotate", str(tmp_path), "signing-key"])
-    keys = {"identity/dtps_signing_key", "identity-setup/dtps_signing_key"}
-    assert changed(first) == keys | {"identity/dtps_previous_public_key"}
-    second = read()
-    assert "PRIVATE" not in second["identity/dtps_previous_public_key"]
-    local_secrets.main(["rotate", str(tmp_path), "signing-key", "--leaked"])
-    assert "identity/dtps_previous_public_key" not in read()
+    signing, second = (
+        {"identity/dtps_signing_key", "identity-setup/dtps_signing_key"},
+        "identity/dtps_second_public_key",
+    )
+    local_secrets.main(["rotate", str(tmp_path), "signing-key", "publish"])
+    assert changed(first) == {second, "vault/next_signing_key"}, "it still signs with the old key"
+    published = read()
+    assert "PRIVATE" not in published[second]
+    local_secrets.main(["rotate", str(tmp_path), "signing-key", "switch"])
+    switched = read()
+    assert {switched[k] for k in signing} == {published["vault/next_signing_key"]}
+    assert "vault/next_signing_key" not in switched
+    assert switched[second] != published[second], "now the old key is the second one"
+    local_secrets.main(["rotate", str(tmp_path), "signing-key", "leaked"])
+    assert second not in read()
+    assert not {read()[k] for k in signing} & {
+        first["identity/dtps_signing_key"],
+        switched["identity/dtps_signing_key"],
+    }
 
     third = read()
     local_secrets.main(["rotate", str(tmp_path), "passwords"])
-    kept = {"postgres/password", "bootstrap/admin_url", "identity-setup/dtps_admin_password"} | keys
+    kept = {"postgres/password", "bootstrap/admin_url", "identity-setup/dtps_admin_password"} | signing
     assert changed(third) == third.keys() - kept
     with pytest.raises(SystemExit):
         local_secrets.main(["rotate", str(tmp_path), "everything"])

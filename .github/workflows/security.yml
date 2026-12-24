@@ -1,0 +1,55 @@
+# Task 8.4: known weaknesses in the images, and an attack scan of the running system.
+name: Security
+
+on:
+  schedule: [{ cron: "43 3 * * 1" }]
+  workflow_dispatch:
+  push:
+    branches: ["security/**"]
+
+permissions:
+  contents: read
+
+jobs:
+  images:
+    # Only weaknesses that somebody has already corrected can be acted on. The others are listed and do not fail
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core build
+      - run: docker compose --profile core --profile obs pull --ignore-buildable --quiet
+      - name: Scan
+        run: |
+          mkdir -p reports; code=0
+          scan() { docker run --rm -v /var/run/docker.sock:/var/run/docker.sock -v trivy:/root/.cache "$TRIVY" image --quiet --scanners vuln --severity HIGH,CRITICAL "$@"; }
+          for image in $(docker compose --profile core --profile obs config --images | sort -u); do
+            echo "=== $image"
+            scan --format table "$image" | tee -a reports/images.txt
+            case $image in
+              dtps-*) scan --format json --ignore-unfixed --exit-code 1 "$image" >/dev/null || { echo "NOT ACCEPTED: $image"; code=1; } ;;
+            esac
+          done
+          exit $code
+        env: { TRIVY: "ghcr.io/aquasecurity/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36" }
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: images, path: reports }
+
+  attack:
+    # ZAP attacks each API as a person with every role
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
+      - run: scripts/attack.sh
+      - if: failure()
+        run: |
+          docker compose --profile core logs --tail 200 --no-color | grep -E '"level": "(ERROR|CRITICAL)"' | cut -c1-400 | tail -60
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with: { name: attack, path: reports }

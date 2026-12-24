@@ -13,7 +13,7 @@ from identity_service.crypto import Passwords, SigningKeys
 
 class IdentitySettings(Settings):
     signing_key: SecretStr
-    previous_public_key: str | None = None
+    second_public_key: str | None = None
     allowed_origins: list[str] = Field(default_factory=list)
     client_hashes: dict[str, str] = Field(default_factory=dict)
     admin_email: str | None = None
@@ -30,7 +30,7 @@ class IdentitySettings(Settings):
 def configure(resources: Resources) -> None:
     settings = resources.settings
     assert isinstance(settings, IdentitySettings)  # noqa: S101
-    keys = SigningKeys(settings.signing_key.get_secret_value(), settings.issuer, settings.previous_public_key)
+    keys = SigningKeys(settings.signing_key.get_secret_value(), settings.issuer, settings.second_public_key)
     identity = Identity(resources.db, resources.redis, Passwords(), keys)
     resources.extra |= {
         "keys": keys,

@@ -59,20 +59,20 @@ def key_id(key: Ed25519PublicKey) -> str:
 
 
 class SigningKeys:
-    """Signs with one key. Tokens of the previous key stay valid while keys rotate."""
+    """Signs with one key. While keys change, a second one is published too: first the next key, then the previous."""
 
-    def __init__(self, private_pem: str, issuer: str, previous_public_pem: str | None = None) -> None:
+    def __init__(self, private_pem: str, issuer: str, second_public_pem: str | None = None) -> None:
         private = serialization.load_pem_private_key(private_pem.encode(), password=None)
         if not isinstance(private, Ed25519PrivateKey):
             raise ValueError("the signing key must be an Ed25519 key")
         self._private, self._issuer = private, issuer
         self._kid = key_id(private.public_key())
         self._public = {self._kid: private.public_key()}
-        if previous_public_pem:
-            previous = serialization.load_pem_public_key(previous_public_pem.encode())
-            if not isinstance(previous, Ed25519PublicKey):
-                raise ValueError("the previous key must be an Ed25519 key")
-            self._public[key_id(previous)] = previous
+        if second_public_pem:
+            second = serialization.load_pem_public_key(second_public_pem.encode())
+            if not isinstance(second, Ed25519PublicKey):
+                raise ValueError("the second key must be an Ed25519 key")
+            self._public[key_id(second)] = second
 
     async def key(self, kid: str) -> Any:
         return self._public.get(kid)

@@ -55,8 +55,10 @@ case ${1:-e2e} in
       step() { until docker exec "$name" test -f "/tmp/ready-$1" 2>/dev/null || ! alive; do sleep 0.5; done; }
       scripts/rotate.sh signing-key; echo "new signing key"; report
       step 2; scripts/rotate.sh signing-key --leaked; echo "new signing key, the old one had leaked"; report
-      step 3; scripts/rotate.sh passwords; echo "new passwords"
-      report
+      step 3; scripts/rotate.sh passwords; echo "new passwords"; report
+      # Longer than the gateway remembers public keys without asking for them again
+      step 4; docker kill -s KILL dtps-identity-1 >/dev/null; echo "stopped identity"; sleep 100; report
+      step 5; docker start dtps-identity-1 >/dev/null; report
     elif [ "${2:-}" = test_restore.py ]; then
       victims_all=()
       docker kill -s KILL dtps-postgres-1 >/dev/null; echo "the database server and its data are lost"

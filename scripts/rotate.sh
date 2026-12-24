@@ -11,15 +11,19 @@ change() { "${stack[@]}" run --rm --no-deps --entrypoint python secrets -m dtps_
 
 case "${1:-} ${2:-}" in
   "signing-key ")
-    change signing-key
+    change signing-key publish
+    "${stack[@]}" restart identity
+    # The gateway fetches the public keys every minute. Tokens of a key that it does not know would be refused
+    echo "the next key is published, and used in 75 seconds"; sleep 75
+    change signing-key switch
     "${stack[@]}" restart identity identity-background
     ;;
   "signing-key --leaked")
-    change signing-key --leaked
-    # Identity first. The others remember public keys for up to 5 minutes, which is too long now
+    change signing-key leaked
+    # Identity first. The others remember public keys for some minutes, which is too long now
     "${stack[@]}" restart identity identity-background
     # shellcheck disable=SC2046
-    "${stack[@]}" restart $("${stack[@]}" ps --services | grep -E '^(account|ledger|transaction|notification|reporting|risk|reconciliation)(-background)?$')
+    "${stack[@]}" restart gateway $("${stack[@]}" ps --services | grep -E '^(account|ledger|transaction|notification|reporting|risk|reconciliation)(-background)?$')
     ;;
   "passwords ")
     # Services with an old password would only fail, so they stop first. Data stays in its volumes

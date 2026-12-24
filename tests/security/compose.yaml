@@ -1,0 +1,11 @@
+# Only for scripts/attack.sh. With the usual limits, nearly every request of the scan would be refused before it is read
+services:
+  identity: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  account: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  ledger: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  transaction: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  notification: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  reporting: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  risk: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  reconciliation: { environment: { DTPS_REQUESTS_PER_MINUTE: "1000000", DTPS_TRANSFERS_PER_MINUTE: "1000000" } }
+  gateway: { volumes: ["./infrastructure/envoy/attack.yaml:/etc/envoy/envoy.yaml:ro"] }

@@ -1,4 +1,7 @@
-"""Keys and passwords change while people are signed in (RB-10). Run with scripts/e2e.sh recovery test_rotation.py."""
+"""Keys and passwords change, and Identity is away, while people are signed in (RB-10).
+
+Run with scripts/e2e.sh recovery test_rotation.py.
+"""
 
 import asyncio
 import uuid
@@ -102,3 +105,11 @@ async def test_keys_and_passwords_can_change() -> None:
             await asyncio.to_thread(opens, old)
         await until(lambda: works(ana), 120)
         await pays()
+
+        # Identity is away: nobody can sign in, and those who are signed in still pay
+        assert (await ana.login()).status_code == 200
+        ready_for(4)
+        await until(lambda: rounds(4), 200)
+        await pays()
+        ready_for(5)
+        await until(lambda: rounds(5), 60)

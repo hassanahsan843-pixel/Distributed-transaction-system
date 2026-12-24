@@ -1583,7 +1583,7 @@ A scheduler moves `PENDING` transactions older than 10 minutes and `UNDER_REVIEW
 ### 7.1 Authentication
 - **Passwords:** Argon2id, 64 MiB memory, 3 iterations, parallelism 1; adjusted in Phase 1 to take about 250 ms on the reference machine. Hashing runs in a bounded thread pool so logins cannot starve the service.
 - **Access token:** JWT, EdDSA, 10 minutes. Claims: `iss`, `aud`, `sub`, `sid`, `roles`, `iat`, `exp`, `jti`. Verifiers fix the algorithm and check issuer and audience.
-- **Keys:** published at JWKS with key IDs; two overlap during rotation.
+- **Keys:** published at JWKS with key IDs; two overlap during rotation. The gateway fetches them every minute in the background and keeps the last ones while Identity is down; services ask again after 5 minutes. So a new key is published a minute before it signs (`scripts/rotate.sh`).
 - **Refresh token:** 256 random bits, only its SHA-256 stored, 7 days idle, 30 days in total, rotated on every use. Reuse revokes the session. To tolerate two browser tabs, a token reused within 10 seconds from the same session returns `409` instead, and the client tries again.
 - **Revocation:** the session ID goes into a Redis deny-list for 10 minutes. A role change also ends all sessions of the user, so a removed role stops at once. If Redis cannot be written, Identity keeps trying in the background. Checked on all money-moving and staff endpoints. If Redis is down, Identity is asked; if that fails, the request is refused.
 - **Services:** client credentials give a 5-minute token with one audience and minimal scopes.

@@ -46,3 +46,7 @@ mlruns/
 .vscode/
 .DS_Store
 Thumbs.db
+
+# Reports of scripts/attack.sh
+/reports/
+/infrastructure/envoy/attack.yaml

@@ -82,7 +82,10 @@ static_resources:
                           require_expiration: true
                           remote_jwks:
                             http_uri: { uri: "http://identity:8000/.well-known/jwks.json", cluster: identity, timeout: 2s }
-                            cache_duration: { seconds: 300 }
+                            cache_duration: { seconds: 60 }
+                            # In the background, and the last keys stay until new ones arrive. Without this, everybody
+                            # was turned away as soon as Identity was down for longer than the cache
+                            async_fetch: { failed_refetch_duration: { seconds: 1 } }
                       rules:
                         - match: { path: /api/v1/health }
                         - match: { path: /api/v1/users, headers: [{ name: ":method", string_match: { exact: POST } }] }

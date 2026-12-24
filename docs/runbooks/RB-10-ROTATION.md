@@ -15,7 +15,7 @@ These are the commands of the local stack. No secret is ever in the repository: 
 
 | What | Command | Effect |
 |---|---|---|
-| Signing key | `scripts/rotate.sh signing-key` | Identity restarts. Nobody is signed out: tokens of the old key stay valid until they end after 10 minutes |
+| Signing key | `scripts/rotate.sh signing-key` | Takes 2 minutes: the next key is published first, and used when the gateway knows it. Identity restarts twice. Nobody is signed out: tokens of the old key stay valid until they end after 10 minutes |
 | All passwords and service secrets | `scripts/rotate.sh passwords` | The system is closed for some minutes. Accepted transfers continue afterwards |
 
 ## A secret has leaked
