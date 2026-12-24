@@ -11,6 +11,7 @@ from typing import Any
 
 import httpx
 import uvicorn
+import uvloop
 from alembic import command
 from alembic.config import Config
 from fastapi import APIRouter, FastAPI, Request
@@ -143,7 +144,7 @@ class Service:
         elif name == "migrate":
             self.migrate(settings)
         elif name in {"relay", "consume", "background", *self.commands, *self.loops}:
-            asyncio.run(self._background(name, settings))
+            asyncio.run(self._background(name, settings), loop_factory=uvloop.new_event_loop)
         else:
             sys.exit(f"unknown command {name}")
 

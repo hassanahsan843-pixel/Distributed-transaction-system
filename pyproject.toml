@@ -13,6 +13,8 @@ runtime = [
     "pydantic>=2.14,<3",
     "pydantic-settings>=2,<3",
     "uvicorn",
+    "uvloop",
+    "httptools",
     "sqlalchemy[asyncio]>=2.1,<3",
     "psycopg[binary,pool]>=3.3,<4",
     "alembic>=1,<2",
@@ -21,8 +23,7 @@ runtime = [
     "httpx",
     "argon2-cffi",
     "pyjwt[crypto]>=2,<3",
-    "jsonschema[format]>=4,<5",
-    "referencing",
+    "jsonschema-rs",
     "opentelemetry-sdk",
     "opentelemetry-exporter-otlp-proto-http",
     "opentelemetry-instrumentation-fastapi",
@@ -45,6 +46,8 @@ dev = [
     "pip-audit",
     "openapi-spec-validator",
     "types-pyyaml",
+    "jsonschema[format]>=4,<5",  # the second opinion about the event schemas
+    "referencing",
     "types-jsonschema",
     "boto3-stubs",
 ]

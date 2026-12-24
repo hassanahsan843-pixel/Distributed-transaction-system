@@ -10,8 +10,7 @@ from pathlib import Path
 from typing import Any
 from uuid import UUID
 
-from jsonschema import Draft202012Validator, FormatChecker
-from referencing import Registry, Resource
+from jsonschema_rs import Draft202012Validator, Registry
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncConnection
 
@@ -37,12 +36,10 @@ def _validators() -> dict[tuple[str, int], Draft202012Validator]:
     if len(files) < len(folders) or not files:
         raise RuntimeError("event schemas are missing")
     schemas = [json.loads(file.read_text("utf-8")) for file in files]
-    registry: Registry[Any] = Registry().with_resources(
-        [(schema["$id"], Resource.from_contents(schema)) for schema in schemas]
-    )
+    registry = Registry([(schema["$id"], schema) for schema in schemas])
     return {
         (s["title"], s["properties"]["version"]["const"]): Draft202012Validator(
-            s, registry=registry, format_checker=FormatChecker()
+            s, registry=registry, validate_formats=True
         )
         for s in schemas
         if "event_type" in s.get("properties", {}) and "const" in s["properties"]["event_type"]
@@ -61,7 +58,7 @@ def validate(envelope: Mapping[str, Any]) -> None:
     error = next(validator.iter_errors(envelope), None)
     if error:
         # The path is safe to report. The value might be personal data
-        raise InvalidEvent(f"invalid at {'/'.join(map(str, error.absolute_path)) or 'root'}")
+        raise InvalidEvent(f"invalid at {'/'.join(map(str, error.instance_path)) or 'root'}")
 
 
 def topic_for(event_type: str) -> str:
