@@ -47,6 +47,8 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "ledger:read": frozenset({FINANCE, AUDITOR}),
     "reports:read-balances": frozenset({CUSTOMER, ADMIN, FINANCE, RISK, AUDITOR}),
     "risk:review": frozenset({RISK}),
+    "risk:read-models": frozenset({RISK, AUDITOR}),
+    "risk:manage-models": frozenset({RISK}),
     "reconciliation:read": frozenset({FINANCE, AUDITOR}),
     "reconciliation:run": frozenset({FINANCE}),
     "reports:statement": frozenset({CUSTOMER, FINANCE}),

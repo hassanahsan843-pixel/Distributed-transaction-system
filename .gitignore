@@ -34,6 +34,7 @@ ml/models/
 mlruns/
 *.parquet
 *.onnx
+!services/risk-service/src/risk_service/models/**/*.onnx
 
 # Terraform
 .terraform/

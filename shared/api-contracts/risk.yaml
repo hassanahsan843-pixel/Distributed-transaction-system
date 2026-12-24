@@ -220,6 +220,141 @@ paths:
           $ref: ./common.yaml#/components/responses/TooManyRequests
         '503':
           $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/risk/models:
+    get:
+      operationId: listModels
+      summary: Models, their quality, and their drift
+      x-permission: risk:read-models
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      responses:
+        '200':
+          description: All models, the active one first
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Models'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/risk/models/{version}/activate:
+    post:
+      operationId: activateModel
+      summary: Let a model take part in decisions
+      description: The model that was active before is retired. Activating an earlier model again is the rollback.
+      x-permission: risk:manage-models
+      security:
+      - userToken: []
+      parameters:
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z0-9-]{1,64}$
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          description: All models, the active one first
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Models'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/risk/models/{version}/retire:
+    post:
+      operationId: retireModel
+      summary: Take a model out of service
+      description: Without an active model the rules decide alone.
+      x-permission: risk:manage-models
+      security:
+      - userToken: []
+      parameters:
+      - name: version
+        in: path
+        required: true
+        schema:
+          type: string
+          pattern: ^[a-z0-9-]{1,64}$
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required:
+              - reason
+              properties:
+                reason:
+                  type: string
+                  minLength: 3
+                  maxLength: 500
+      responses:
+        '200':
+          description: All models, the active one first
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Models'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '404':
+          $ref: ./common.yaml#/components/responses/NotFound
+        '409':
+          $ref: ./common.yaml#/components/responses/Conflict
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
 components:
   securitySchemes:
     userToken:
@@ -335,6 +470,7 @@ components:
       - decided_at
       - assessment
       - features
+      - explanation
       - recent_transactions
       properties:
         id:
@@ -383,6 +519,27 @@ components:
           type:
           - object
           - 'null'
+        explanation:
+          description: The numbers that raised the score of the model most, compared with typical values
+          type: array
+          maxItems: 3
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - feature
+            - value
+            - typical
+            - effect
+            properties:
+              feature:
+                type: string
+              value:
+                type: number
+              typical:
+                type: number
+              effect:
+                type: number
         recent_transactions:
           type: array
           maxItems: 20
@@ -413,3 +570,76 @@ components:
               created_at:
                 type: string
                 format: date-time
+    Models:
+      type: object
+      additionalProperties: false
+      required:
+      - items
+      - next_cursor
+      properties:
+        items:
+          type: array
+          maxItems: 100
+          items:
+            type: object
+            additionalProperties: false
+            required:
+            - version
+            - kind
+            - status
+            - feature_version
+            - thresholds
+            - metrics
+            - gate_passed
+            - deployed_at
+            - trial_scores_7d
+            - trial_flagged_7d
+            - drift
+            properties:
+              version:
+                type: string
+              kind:
+                type: string
+              status:
+                type: string
+                enum:
+                - SHADOW
+                - ACTIVE
+                - RETIRED
+              feature_version:
+                type: string
+              thresholds:
+                type: object
+              metrics:
+                type: object
+              gate_passed:
+                type: boolean
+              deployed_at:
+                type: string
+                format: date-time
+              trial_scores_7d:
+                type: integer
+              trial_flagged_7d:
+                type: integer
+              drift:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required:
+                  - name
+                  - psi
+                  - samples
+                  - checked_at
+                  properties:
+                    name:
+                      type: string
+                    psi:
+                      type: number
+                    samples:
+                      type: integer
+                    checked_at:
+                      type: string
+                      format: date-time
+        next_cursor:
+          type: 'null'

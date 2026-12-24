@@ -1,9 +1,10 @@
 """Use cases: assess a transfer once, assess late what nobody assessed in time, and let people decide."""
 
 import json
+import logging
 import time
 from collections.abc import Sequence
-from dataclasses import dataclass
+from dataclasses import asdict, dataclass
 from datetime import UTC, datetime, timedelta
 from decimal import Decimal
 from typing import Any, Literal
@@ -15,16 +16,27 @@ from dtps_kit.db import Database, execute, fetch_all, fetch_one
 from dtps_kit.errors import conflict, forbidden, not_found
 from dtps_kit.events import Event, publish
 from dtps_kit.ids import encode, new_id
-from prometheus_client import Counter
+from prometheus_client import Counter, Histogram
+from risk_features import FEATURE_VERSION, Past, vector
 from sqlalchemy import Row
 from sqlalchemy.ext.asyncio import AsyncConnection
 
-from risk_service.domain import FEATURE_VERSION, Features, Rule, evaluate, rules_version
+from risk_service.domain import Decision, Features, Rule, combine, evaluate, microseconds, rules_version
+from risk_service.model import Model, Reason
+from risk_service.registry import Deployed, Registry
 
 PRODUCER = "risk-service"
 DECISIONS = Counter("risk_decisions_total", "Assessments by result", ["kind", "decision"])
 RULES_FIRED = Counter("risk_rules_fired_total", "Rules that matched a transfer", ["rule"])
 REVIEWS = Counter("risk_review_decisions_total", "Decisions of analysts", ["decision"])
+FAILED = Counter("risk_model_failures_total", "Transfers for which the model gave no score")
+INFERENCE = Histogram(
+    "model_inference_seconds",
+    "Time for a score and its reasons",
+    buckets=(0.0005, 0.001, 0.002, 0.005, 0.01, 0.02, 0.1),
+)
+MODEL = "MODEL_SCORE"  # the reason when the score made the decision stricter
+log = logging.getLogger(__name__)
 type Kind = Literal["INLINE", "RESCORE"]
 _REVIEW = """SELECT r.*, CASE WHEN status IN ('OPEN','ESCALATED') AND expires_at <= now() THEN 'CLOSED' ELSE status END
                     AS shown_status FROM risk_reviews r"""
@@ -39,27 +51,40 @@ class Transfer:
     created_at: datetime
 
 
-async def load_features(connection: AsyncConnection, transfer: Transfer) -> Features:
-    """Only what happened before the transfer counts, so a later assessment sees the same past."""
+async def load_past(connection: AsyncConnection, transfer: Transfer) -> Past:
+    """Only what happened before the transfer counts, so a later assessment sees the same past.
+
+    Training asks `risk_features.Stream` the same questions. Money is counted in cents, so all sums are exact.
+    """
     row = (
         await execute(
             connection,
-            """SELECT count(*) FILTER (WHERE outgoing AND recent) AS outgoing_1h,
-                      count(*) FILTER (WHERE outgoing AND recent AND status = 'REJECTED') AS rejected_1h,
-                      coalesce(avg(amount) FILTER (WHERE outgoing AND settled
-                               AND created_at > :at - interval '30 days'), 0) AS average_30d,
+            """SELECT count(*) FILTER (WHERE outgoing AND recent) AS sent_1h,
+                      count(*) FILTER (WHERE outgoing AND today) AS sent_24h,
+                      count(*) FILTER (WHERE outgoing AND recent AND status = 'REJECTED') AS refused_1h,
+                      coalesce(sum(cents) FILTER (WHERE outgoing AND recent AND NOT refused), 0) AS value_1h,
+                      coalesce(sum(cents) FILTER (WHERE outgoing AND today AND NOT refused), 0) AS value_24h,
+                      count(*) FILTER (WHERE outgoing AND settled AND this_month) AS paid_30d,
+                      coalesce(sum(cents) FILTER (WHERE outgoing AND settled AND this_month), 0) AS paid_value_30d,
+                      coalesce(sum(cents * cents) FILTER (WHERE outgoing AND settled AND this_month), 0)
+                              AS paid_squares_30d,
+                      count(*) FILTER (WHERE outgoing AND settled) AS paid_year,
+                      count(*) FILTER (WHERE outgoing AND settled AND extract(hour FROM created_at AT TIME ZONE 'UTC')
+                              = extract(hour FROM CAST(:at AS timestamptz) AT TIME ZONE 'UTC')) AS paid_same_hour,
                       coalesce(bool_or(outgoing AND settled AND destination_account_id = :destination),
-                               false) AS known,
-                      coalesce(sum(amount) FILTER (WHERE NOT outgoing AND recent AND settled), 0) AS received_1h,
-                      coalesce(sum(amount) FILTER (WHERE outgoing AND recent AND NOT refused), 0) AS sent_1h,
+                               false) AS known_recipient,
+                      coalesce(sum(cents) FILTER (WHERE NOT outgoing AND recent AND settled), 0) AS received_1h,
+                      (SELECT count(DISTINCT source_account_id) FROM risk_transactions
+                        WHERE destination_account_id = :destination AND transaction_id <> :id AND created_at < :at
+                          AND created_at > :at - interval '24 hours'
+                          AND status IN ('POSTED','COMPLETED','REVERSED')) AS senders_24h,
                       max(created_at) AS last_activity,
-                      count(*) FILTER (WHERE outgoing AND settled) AS history,
-                      count(*) FILTER (WHERE outgoing AND settled
-                              AND extract(hour FROM created_at) = extract(hour FROM CAST(:at AS timestamptz)))
-                              AS same_hour,
-                      (SELECT opened_at FROM risk_accounts WHERE account_id = :source) AS opened_at
+                      (SELECT opened_at FROM risk_accounts WHERE account_id = :source) AS opened
                  FROM (SELECT *, source_account_id = :source AS outgoing,
+                              round(amount * 100) AS cents,
                               created_at > :at - interval '1 hour' AS recent,
+                              created_at > :at - interval '24 hours' AS today,
+                              created_at > :at - interval '30 days' AS this_month,
                               status IN ('POSTED','COMPLETED','REVERSED') AS settled,
                               status IN ('REJECTED','FAILED','CANCELLED','EXPIRED') AS refused
                          FROM risk_transactions
@@ -72,25 +97,23 @@ async def load_features(connection: AsyncConnection, transfer: Transfer) -> Feat
             at=transfer.created_at,
         )
     ).one()
-    at, last = transfer.created_at, row.last_activity or row.opened_at
-    return Features(
-        amount=transfer.amount,
-        outgoing_1h=row.outgoing_1h + 1,
-        rejected_1h=row.rejected_1h,
-        average_30d=round(row.average_30d, 4),
-        known_recipient=row.known,
-        received_1h=row.received_1h,
-        sent_1h=row.sent_1h + transfer.amount,
-        idle_days=(at - last).days if last else None,
-        account_age_days=(at - row.opened_at).days if row.opened_at else None,
-        history=row.history,
-        same_hour=row.same_hour,
-    )
+    found = row._asdict()
+    times = {name: microseconds(found.pop(name)) for name in ("last_activity", "opened")}
+    known = found.pop("known_recipient")
+    return Past(**{name: int(value) for name, value in found.items()}, known_recipient=known, **times)
+
+
+@dataclass(frozen=True)
+class Verdict:
+    model: Model
+    score: float
+    decision: Decision
+    reasons: list[Reason]
 
 
 class Risk:
-    def __init__(self, db: Database) -> None:
-        self._db = db
+    def __init__(self, db: Database, registry: Registry) -> None:
+        self._db, self._registry = db, registry
 
     @staticmethod
     async def _rules(connection: AsyncConnection) -> list[Rule]:
@@ -107,21 +130,36 @@ class Risk:
             stored = await fetch_one(connection, known, id=transfer.id, kind=kind)
             if stored:
                 return stored
-            features, rules = await load_features(connection, transfer), await self._rules(connection)
+            past, rules = await load_past(connection, transfer), await self._rules(connection)
+            deployed = await self._registry.deployed(connection)
+            cents, at = int(transfer.amount * 100), microseconds(transfer.created_at)
+            features, numbers = Features.of(cents, at, past), vector(cents, at, past)
             decision, reasons = evaluate(features, rules)
+            by_rules = decision
+            verdict = self._verdict(deployed.active, numbers, by_rules)
+            if verdict:
+                decision = verdict.decision
+                if decision != by_rules:
+                    reasons = [*reasons, MODEL]
             new = await fetch_one(
                 connection,
-                """INSERT INTO risk_assessments (id, transaction_id, kind, decision, reasons, features, feature_version,
-                                                 rules_version, duration_ms)
-                   VALUES (:id, :transaction, :kind, :decision, CAST(:reasons AS jsonb), CAST(:features AS jsonb),
-                           :feature_version, :rules_version, :duration)
+                """INSERT INTO risk_assessments (id, transaction_id, kind, decision, score, reasons, features, vector,
+                                                 explanation, feature_version, rules_version, model_version,
+                                                 duration_ms)
+                   VALUES (:id, :transaction, :kind, :decision, CAST(:score AS numeric), CAST(:reasons AS jsonb),
+                           CAST(:features AS jsonb), CAST(:vector AS double precision[]), CAST(:explanation AS jsonb),
+                           :feature_version, :rules_version, :model_version, :duration)
                    ON CONFLICT (transaction_id, kind) DO NOTHING RETURNING *""",
                 id=new_id(),
                 transaction=transfer.id,
                 kind=kind,
                 decision=decision,
+                score=round(verdict.score, 5) if verdict else None,
                 reasons=json.dumps(reasons),
                 features=json.dumps(features.as_json()),
+                vector=numbers,
+                explanation=json.dumps([asdict(reason) for reason in verdict.reasons] if verdict else []),
+                model_version=verdict.model.version if verdict else None,
                 feature_version=FEATURE_VERSION,
                 rules_version=rules_version(rules),
                 duration=round((time.perf_counter() - started) * 1000),
@@ -132,23 +170,53 @@ class Risk:
                 "transaction_id": encode("txn", transfer.id),
                 "kind": kind,
                 "decision": decision,
-                "score": None,
+                "score": float(new.score) if new.score is not None else None,
                 "reasons": reasons,
                 "feature_version": FEATURE_VERSION,
                 "rules_version": new.rules_version,
-                "model_version": None,
+                "model_version": new.model_version,
             }
             version = 1 if kind == "INLINE" else 2
             await publish(
                 connection,
                 Event("risk.assessment_completed", PRODUCER, "assessment", transfer.id, version, data, "txn"),
             )
+            await self._try_out(connection, transfer.id, deployed, numbers, by_rules)
             DECISIONS.labels(kind, decision).inc()
             for reason in reasons:
                 RULES_FIRED.labels(reason).inc()
             return new
 
         return await self._db.run(work)
+
+    def _verdict(self, model: Model | None, numbers: list[float], rules: Decision) -> Verdict | None:
+        """No answer from a model never stops a transfer. The rules decide alone then."""
+        if model is None:
+            return None
+        started = time.perf_counter()
+        try:
+            score, reasons = model.explain(numbers)
+        except Exception:
+            FAILED.inc()
+            log.exception("the model gave no score")
+            return None
+        INFERENCE.observe(time.perf_counter() - started)
+        return Verdict(model, score, combine(rules, score, model.review, model.reject), reasons)
+
+    async def _try_out(
+        self, connection: AsyncConnection, transaction: UUID, deployed: Deployed, numbers: list[float], rules: Decision
+    ) -> None:
+        verdict = self._verdict(deployed.shadow, numbers, rules)
+        if verdict:
+            await execute(
+                connection,
+                """INSERT INTO risk_shadow_scores (transaction_id, model_version, score, decision)
+                   VALUES (:id, :version, :score, :decision) ON CONFLICT DO NOTHING""",
+                id=transaction,
+                version=verdict.model.version,
+                score=round(verdict.score, 5),
+                decision=verdict.decision,
+            )
 
     async def rescore(self, limit: int = 100) -> int:
         """Assesses transfers that were decided without this service, because it did not answer in time (FR-08.6)."""

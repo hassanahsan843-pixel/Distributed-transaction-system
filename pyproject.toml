@@ -72,10 +72,11 @@ required-version = ">=0.13"
 
 # CPU builds only: the default Linux build adds several gigabytes of GPU libraries.
 [tool.uv.workspace]
-members = ["shared/dtps-kit", "services/*"]
+members = ["shared/dtps-kit", "shared/risk-features", "services/*"]
 
 [tool.uv.sources]
 dtps-kit = { workspace = true }
+risk-features = { workspace = true }
 torch = { index = "pytorch-cpu" }
 
 [[tool.uv.index]]
@@ -106,7 +107,7 @@ select = ["E", "F", "W", "I", "B", "UP", "S", "ASYNC", "DTZ", "RUF", "SIM", "PT"
 
 [tool.mypy]
 strict = true
-mypy_path = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "services/risk-service/src", "services/reconciliation-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
+mypy_path = ["shared/dtps-kit/src", "shared/risk-features/src", "ml", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "services/risk-service/src", "services/reconciliation-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
 explicit_package_bases = true
 python_version = "3.14"
 
@@ -115,7 +116,7 @@ module = ["numpy.*", "pandas.*", "shap.*", "torch.*", "mlflow.*", "lightgbm.*", 
 ignore_missing_imports = true
 
 [tool.pytest.ini_options]
-pythonpath = ["shared/dtps-kit/src", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "services/risk-service/src", "services/reconciliation-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
+pythonpath = ["shared/dtps-kit/src", "shared/risk-features/src", "ml", "services/identity-service/src", "services/account-service/src", "services/ledger-service/src", "services/transaction-service/src", "services/notification-service/src", "services/reporting-service/src", "services/risk-service/src", "services/reconciliation-service/src", "tools/invariant-checker", "tools/spec-check", "tests"]
 testpaths = ["tools", "tests", "shared", "services"]
 addopts = "--strict-markers --import-mode=importlib"
 asyncio_mode = "auto"
@@ -160,7 +161,7 @@ layers = ["reconciliation_service.main", "reconciliation_service.api", "reconcil
 [[tool.importlinter.contracts]]
 name = "Layers of the Risk Service"
 type = "layers"
-layers = ["risk_service.main", "risk_service.api : risk_service.messaging", "risk_service.application", "risk_service.domain"]
+layers = ["risk_service.main", "risk_service.api : risk_service.messaging", "risk_service.application", "risk_service.registry", "risk_service.model : risk_service.domain"]
 
 [[tool.importlinter.contracts]]
 name = "Layers of the Transaction Service"

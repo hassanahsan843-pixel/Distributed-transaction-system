@@ -1,0 +1,32 @@
+# Trains the risk model from invented data that is made again from its seed. By hand, and for each push to model/...
+name: Model
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["model/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: model-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  train:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build -q ml
+      - run: mkdir -p data/synthetic-datasets ml/models && chmod 777 data/synthetic-datasets ml/models
+      - name: Tests of the network
+        run: scripts/train.sh test
+      - name: Data
+        run: scripts/train.sh data
+      - name: Training and evaluation
+        run: scripts/train.sh train
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: model, path: ml/models, retention-days: 14 }

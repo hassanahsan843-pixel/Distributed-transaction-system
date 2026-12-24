@@ -115,7 +115,7 @@ async def test_features_come_from_the_past_of_the_account(app: Running) -> None:
     first = await risk.assess(transfer)
     assert first.features == {
         "amount": "5.00", "outgoing_1h": 3, "rejected_1h": 1, "average_30d": "20.0000", "known_recipient": False,
-        "received_1h": "70.0000", "sent_1h": "15.0000", "idle_days": 0, "account_age_days": 100, "history": 3,
+        "received_1h": "70.00", "sent_1h": "15.00", "idle_days": 0, "account_age_days": 100, "history": 3,
         "same_hour": 3,
     }  # fmt: skip
     await happened(app, (A, B, "10", "COMPLETED", 2 * minutes))

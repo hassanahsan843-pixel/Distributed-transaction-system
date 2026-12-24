@@ -18,6 +18,7 @@ members = [
     "notification-service",
     "reconciliation-service",
     "reporting-service",
+    "risk-features",
     "risk-service",
     "transaction-service",
 ]
@@ -3206,15 +3207,28 @@ wheels = [
 ]
 
 [[package]]
+name = "risk-features"
+version = "0.1.0"
+source = { editable = "shared/risk-features" }
+
+[[package]]
 name = "risk-service"
 version = "0.1.0"
 source = { editable = "services/risk-service" }
 dependencies = [
     { name = "dtps-kit" },
+    { name = "numpy" },
+    { name = "onnxruntime" },
+    { name = "risk-features" },
 ]
 
 [package.metadata]
-requires-dist = [{ name = "dtps-kit", editable = "shared/dtps-kit" }]
+requires-dist = [
+    { name = "dtps-kit", editable = "shared/dtps-kit" },
+    { name = "numpy", specifier = ">=2,<3" },
+    { name = "onnxruntime" },
+    { name = "risk-features", editable = "shared/risk-features" },
+]
 
 [[package]]
 name = "rpds-py"

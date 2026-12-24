@@ -737,6 +737,36 @@ CREATE TABLE model_deployments (
 CREATE UNIQUE INDEX one_active_model_uq ON model_deployments (status) WHERE status = 'ACTIVE';
 ```
 
+Migration 0002 adds what serving a model needs (section 10.6):
+
+```sql
+-- db: risk_db (0002)
+ALTER TABLE risk_assessments ADD COLUMN vector double precision[];
+ALTER TABLE risk_assessments ADD COLUMN explanation jsonb NOT NULL DEFAULT '[]'::jsonb;
+CREATE INDEX risk_assessments_time_idx ON risk_assessments (created_at);
+
+-- What a model on trial would have said. It never changes a decision
+CREATE TABLE risk_shadow_scores (
+    transaction_id uuid         NOT NULL,
+    model_version  text         NOT NULL REFERENCES model_deployments (model_version),
+    score          numeric(6,5) NOT NULL CHECK (score BETWEEN 0 AND 1),
+    decision       text         NOT NULL CHECK (decision IN ('APPROVE','REVIEW','REJECT')),
+    created_at     timestamptz  NOT NULL DEFAULT now(),
+    PRIMARY KEY (transaction_id, model_version)
+);
+CREATE INDEX risk_shadow_scores_time_idx ON risk_shadow_scores (model_version, created_at);
+
+-- Population stability index of each feature and of the score, against the training
+CREATE TABLE risk_drift (
+    model_version text             NOT NULL REFERENCES model_deployments (model_version),
+    name          text             NOT NULL,
+    psi           double precision NOT NULL,
+    samples       integer          NOT NULL,
+    checked_at    timestamptz      NOT NULL DEFAULT now(),
+    PRIMARY KEY (model_version, name)
+);
+```
+
 ### 3.7 Reconciliation
 
 ```sql
@@ -1086,7 +1116,7 @@ Idem = `Idempotency-Key` required. Limit = per user unless stated. The general l
 | `GET /risk/reviews`, `GET /risk/reviews/{id}` | RISK | – | general | 200 |
 | `POST /risk/reviews/{id}/decision` | RISK | – | general | 200 |
 | `GET /risk/models` | RISK, AUDITOR | – | general | 200 |
-| `POST /risk/models/{version}/activate` | RISK | – | general | 200 |
+| `POST /risk/models/{version}/activate`, `POST /risk/models/{version}/retire` | RISK | – | general | 200 |
 | **Reconciliation** | | | | |
 | `GET /admin/reconciliation`, `GET /admin/reconciliation/{run_id}` | FINANCE, AUDITOR | – | general | 200 |
 | `POST /admin/reconciliation/run` | FINANCE | – | 6/h | 202 |
@@ -1719,7 +1749,7 @@ One Python package calculates features for training and serving. A test feeds th
 
 ### 10.4 Neural network by hand
 
-Architecture: 14 inputs → 32 ReLU → 16 ReLU → 1 sigmoid. Implemented in NumPy with `float64`. (Floating point is right for models; the ban applies to money.)
+Architecture: 15 inputs → 32 ReLU → 16 ReLU → 1 sigmoid. Implemented in NumPy with `float64`. (Floating point is right for models; the ban applies to money.)
 
 **Forward propagation,** with $A_0 = X$:
 

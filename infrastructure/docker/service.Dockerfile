@@ -10,6 +10,7 @@ ENV UV_PROJECT_ENVIRONMENT=/opt/venv UV_LINK_MODE=copy UV_PYTHON_DOWNLOADS=never
 WORKDIR /build
 COPY pyproject.toml uv.lock .python-version ./
 COPY shared/dtps-kit/pyproject.toml shared/dtps-kit/
+COPY shared/risk-features/pyproject.toml shared/risk-features/
 COPY services/identity-service/pyproject.toml services/identity-service/
 COPY services/account-service/pyproject.toml services/account-service/
 COPY services/ledger-service/pyproject.toml services/ledger-service/
@@ -22,6 +23,7 @@ COPY services/reconciliation-service/pyproject.toml services/reconciliation-serv
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-default-groups --all-packages --no-install-workspace
 ARG SERVICE
 COPY shared/dtps-kit shared/dtps-kit
+COPY shared/risk-features shared/risk-features
 COPY services/${SERVICE}-service services/${SERVICE}-service
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-default-groups --no-editable --inexact --package ${SERVICE}-service
 

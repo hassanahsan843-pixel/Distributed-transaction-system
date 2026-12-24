@@ -15,6 +15,7 @@ WORKDIR /workspace
 USER dev
 COPY pyproject.toml uv.lock .python-version ./
 COPY shared/dtps-kit/pyproject.toml shared/dtps-kit/
+COPY shared/risk-features/pyproject.toml shared/risk-features/
 COPY services/identity-service/pyproject.toml services/identity-service/
 COPY services/account-service/pyproject.toml services/account-service/
 COPY services/ledger-service/pyproject.toml services/ledger-service/

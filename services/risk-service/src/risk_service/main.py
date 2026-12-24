@@ -10,15 +10,24 @@ from dtps_kit.settings import Settings
 from risk_service.api import router
 from risk_service.application import Risk
 from risk_service.messaging import SUBSCRIPTION
+from risk_service.registry import Registry
 
 
 def configure(resources: Resources) -> None:
-    resources.extra["risk"] = Risk(resources.db)
+    resources.extra["registry"] = registry = Registry(resources.db)
+    resources.extra["risk"] = Risk(resources.db, registry)
 
 
 async def schedule(resources: Resources, stop: asyncio.Event) -> None:
     risk: Risk = resources.extra["risk"]
-    await run_jobs(resources.db, [Job("rescore", 15, risk.rescore), Job("clean", 3600, risk.clean)], stop)
+    registry: Registry = resources.extra["registry"]
+    jobs = [
+        Job("register-models", 60, registry.register),
+        Job("rescore", 15, risk.rescore),
+        Job("drift", 300, registry.measure_drift),
+        Job("clean", 3600, risk.clean),
+    ]
+    await run_jobs(resources.db, jobs, stop)
 
 
 service = Service(
