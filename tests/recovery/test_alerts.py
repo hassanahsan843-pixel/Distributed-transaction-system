@@ -18,6 +18,7 @@ from e2e.client import (
     customer,
     database,
     employee,
+    finished,
     funded_account,
     kill_rounds,
     mails,
@@ -72,6 +73,12 @@ async def test_faults_raise_alerts_that_reach_a_person() -> None:
         ana, ben = await customer(http, admin), await customer(http, admin)
         finance = await employee(http, admin, "FINANCE")
         a, b = await funded_account(ana, finance, "500.00"), await funded_account(ben, finance, "0.00")
+
+        # Without the Risk Service, only a payment to a known recipient passes without a review (FR-08.6)
+        sent_before = await ana.post(
+            "/api/v1/transactions", transfer(a, b, "1.00"), **{"Idempotency-Key": uuid.uuid4().hex}
+        )
+        assert (await finished(ana, sent_before.json()["id"]))["status"] == "COMPLETED"
 
         # An event that nobody can use, and one cent too much on an account
         event = {"event_id": f"evt_{uuid.uuid4().hex}", "event_type": "user.verified", "version": 99}
