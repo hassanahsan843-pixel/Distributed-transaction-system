@@ -75,6 +75,9 @@ jobs:
       - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
       - run: apps/run.sh install
       - run: scripts/browser.sh
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with: { name: pages, path: apps/dist/pages, retention-days: 7, if-no-files-found: ignore }
       - if: failure()
         run: docker compose --profile core logs --tail 100
 

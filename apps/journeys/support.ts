@@ -30,6 +30,8 @@ export async function accessible(page: Page): Promise<void> {
   for (const colorScheme of ["light", "dark"] as const) {
     await page.emulateMedia({ colorScheme });
     const { violations } = await new AxeBuilder({ page }).withTags(["wcag2a", "wcag2aa", "wcag21a", "wcag21aa", "wcag22aa"]).analyze();
+    const name = `${new URL(page.url()).host.split(/[.:]/)[0]}${new URL(page.url()).pathname.replace(/[a-z]{3}_[0-9a-f]{32}/, "one").replaceAll("/", "-")}`;
+    await page.screenshot({ path: `/tmp/pages/${name}-${colorScheme}-${Date.now()}.png`, fullPage: true });
     expect(violations.map((v) => `${page.url()} ${colorScheme} ${v.id}: ${v.nodes.map((n) => n.target).join(" ")}`)).toEqual([]);
   }
 }

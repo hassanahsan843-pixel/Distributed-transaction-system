@@ -7,6 +7,7 @@ import os
 import re
 import uuid
 from collections.abc import Iterator
+from contextlib import suppress
 from pathlib import Path
 
 import psycopg
@@ -54,8 +55,9 @@ def prepare(url: str) -> str:
     prefix = f"spec_{uuid.uuid4().hex[:8]}_"
     base = f"{url.rsplit('/', 1)[0]}/{prefix}"
     with psycopg.connect(url, autocommit=True) as admin:
-        for role in ("ledger_app", "recon_reader", "reporting_app"):
-            if not admin.execute("SELECT 1 FROM pg_roles WHERE rolname = %s", (role,)).fetchone():
+        for role in sorted(set(re.findall(r"\b\w+_(?:app|reader)\b", "".join(map(reference_sql, DATABASES))))):
+            # Roles belong to the whole server, so tests that run beside this one may create them too
+            with suppress(errors.DuplicateObject, errors.UniqueViolation):
                 admin.execute(sql.SQL("CREATE ROLE {}").format(sql.Identifier(role)))
         for name in DATABASES:
             admin.execute(sql.SQL("CREATE DATABASE {}").format(sql.Identifier(prefix + name)))
