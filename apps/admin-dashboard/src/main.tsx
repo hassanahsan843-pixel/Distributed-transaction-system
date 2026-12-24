@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router";
 import { Session, useRole } from "@shared/auth/index.tsx";
 import { Page } from "@shared/ui/index.tsx";
 import { api, data } from "@shared/api-client/index.ts";
+import { Analytics } from "@shared/ui/analytics.tsx";
 import { Audit, TransactionAudit } from "@shared/ui/audit.tsx";
 import { Shell, start } from "@shared/ui/shell.tsx";
 import { Act } from "@shared/ui/staff.tsx";
@@ -11,12 +12,12 @@ import { UserPage, Users } from "./routes/users.tsx";
 
 function Inside() {
   const admin = useRole("ADMIN");
-  const links = [...(admin ? [{ to: "/users", name: "Users" }] : []), { to: "/accounts", name: "Accounts" }, ...(admin ? [{ to: "/approvals", name: "Limit approvals" }] : []), { to: "/transactions", name: "Transactions" }, { to: "/audit", name: "Audit log" }];
+  const links = [...(admin ? [{ to: "/users", name: "Users" }] : []), { to: "/accounts", name: "Accounts" }, ...(admin ? [{ to: "/approvals", name: "Limit approvals" }] : []), { to: "/transactions", name: "Transactions" }, { to: "/audit", name: "Audit log" }, ...(admin ? [{ to: "/analytics", name: "Analytics" }] : [])];
   return (
     <Shell name="Administration" links={links}>
       <Routes>
         <Route path="/" element={<Navigate to={admin ? "/users" : "/accounts"} replace />} />
-        {admin && <><Route path="/users" element={<Users />} /><Route path="/users/:id" element={<UserPage />} /><Route path="/approvals" element={<LimitApprovals />} /></>}
+        {admin && <><Route path="/users" element={<Users />} /><Route path="/users/:id" element={<UserPage />} /><Route path="/approvals" element={<LimitApprovals />} /><Route path="/analytics" element={<Analytics />} /></>}
         <Route path="/accounts" element={<Accounts />} />
         <Route path="/accounts/:id" element={<AccountPage />} />
         <Route path="/transactions" element={<StaffTransactions />} />

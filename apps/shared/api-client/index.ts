@@ -21,6 +21,8 @@ export type Schemas = {
   AuditRecord: Reporting["schemas"]["AuditRecord"];
   DeadLetter: Reporting["schemas"]["DeadLetter"];
   Metrics: Reporting["schemas"]["Metrics"];
+  AnalyticsSeries: Reporting["schemas"]["AnalyticsSeries"];
+  DataQuality: Reporting["schemas"]["DataQuality"];
   Report: Reporting["schemas"]["Report"];
   Review: Risk["schemas"]["Review"];
   Transaction: Transaction["schemas"]["Transaction"];

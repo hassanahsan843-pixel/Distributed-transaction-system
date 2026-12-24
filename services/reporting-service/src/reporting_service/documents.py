@@ -34,7 +34,7 @@ GIVE_UP_AFTER: Final = timedelta(hours=1)
 # A journal gets its time when its transaction starts, which can be this long before others can see it
 SETTLED: Final = timedelta(seconds=15)
 MOST_ENTRIES: Final = 50_000
-type Kind = Literal["STATEMENT", "DAILY_SUMMARY", "FAILURES"]
+type Kind = Literal["STATEMENT", "DAILY_SUMMARY", "FAILURES", "RISK"]
 type Format = Literal["PDF", "CSV"]
 
 
@@ -228,6 +228,8 @@ class Documents:
         start, end = moments(job.parameters["period_from"], job.parameters["period_to"], datetime.now(UTC))
         if job.kind == "STATEMENT":
             file = await self._statement(job.parameters["account_id"], start, end, job.parameters["format"])
+        elif job.kind == "RISK":
+            file = await self._risk(start, end)
         else:
             file = await self._summary(job.kind, start, end)
         # The same key after a crash, so an unfinished attempt is overwritten
@@ -284,6 +286,32 @@ class Documents:
             (r.day, r.type, r.label, r.currency, r.number, f"{r.total:.2f}", f"{r.average:.2f}", at and at.isoformat())
             for r in rows
         ]
+        return File(as_csv(header, table), "text/csv", "csv", at)
+
+    async def _risk(self, start: datetime, end: datetime) -> File:
+        """How many transfers got each decision, and how often each rule was a reason. One can have several reasons."""
+        async with self._db.transaction() as connection:
+            newest = await fetch_one(connection, "SELECT max(occurred_at) AS at FROM fact_assessments")
+            rows = await fetch_all(
+                connection,
+                """WITH a AS (SELECT CAST(occurred_at AS date) AS day, * FROM fact_assessments
+                               WHERE occurred_at >= :start AND occurred_at < :end)
+                   SELECT day, kind, 'decision' AS measure, decision AS value, count(*) AS number, avg(score) AS score
+                     FROM a GROUP BY 1, 2, 4
+                   UNION ALL
+                   SELECT day, kind, 'reason', r.reason, count(*), avg(score)
+                     FROM a, unnest(a.reasons) AS r (reason) GROUP BY 1, 2, 4
+                   ORDER BY 1, 2, 3, 4""",
+                start=start,
+                end=end,
+            )
+        at = newest.at if newest else None
+        header = ("day", "kind", "measure", "value", "assessments", "average_score", "data_as_of")
+        table = [
+            (r.day, r.kind, r.measure, r.value, r.number, "" if r.score is None else f"{r.score:.4f}",
+             at and at.isoformat())
+            for r in rows
+        ]  # fmt: skip
         return File(as_csv(header, table), "text/csv", "csv", at)
 
     async def expire(self) -> int:

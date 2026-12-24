@@ -519,7 +519,10 @@ services:
       GF_AUTH_DISABLE_LOGIN_FORM: "true"
       GF_ANALYTICS_REPORTING_ENABLED: "false"
       GF_ANALYTICS_CHECK_FOR_UPDATES: "false"
-    volumes: ["./infrastructure/monitoring/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/dtps.yaml:ro"]
+    volumes:
+      - ./infrastructure/monitoring/grafana-datasources.yaml:/etc/grafana/provisioning/datasources/dtps.yaml:ro
+      - ./infrastructure/monitoring/grafana-dashboards.yaml:/etc/grafana/provisioning/dashboards/dtps.yaml:ro
+      - ./infrastructure/monitoring/dashboards:/etc/dtps/dashboards:ro
     ports: ["127.0.0.1:${DTPS_GRAFANA_PORT:-3300}:3000"]
     mem_limit: 256m
     networks: [internal, edge]

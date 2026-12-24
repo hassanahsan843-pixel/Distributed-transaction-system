@@ -954,6 +954,43 @@ GRANT USAGE ON SCHEMA rebuild TO reporting_app;
 GRANT SELECT, INSERT, UPDATE, DELETE ON ALL TABLES IN SCHEMA rebuild TO reporting_app;
 ```
 
+Migration 0002 adds what the analytics need (section 8.2):
+
+```sql
+-- db: reporting_db (0002)
+-- Marks are only added and taken away, never changed. Events of one minute would otherwise wait for each other
+ALTER TABLE rollup_dirty DROP CONSTRAINT rollup_dirty_pkey;
+CREATE INDEX rollup_dirty_bucket_idx ON rollup_dirty (bucket);
+
+CREATE TABLE fact_assessments (
+    transaction_id uuid        NOT NULL,
+    kind           text        NOT NULL CHECK (kind IN ('INLINE','RESCORE')),
+    decision       text        NOT NULL CHECK (decision IN ('APPROVE','REVIEW','REJECT')),
+    score          numeric(6,5),
+    reasons        text[]      NOT NULL DEFAULT '{}',
+    occurred_at    timestamptz NOT NULL,
+    PRIMARY KEY (transaction_id, kind)
+);
+CREATE INDEX fact_assessments_time_idx ON fact_assessments (occurred_at);
+CREATE TABLE fact_discrepancies (
+    discrepancy_id uuid PRIMARY KEY,
+    type           text        NOT NULL,
+    severity       text        NOT NULL,
+    occurred_at    timestamptz NOT NULL
+);
+CREATE INDEX fact_discrepancies_time_idx ON fact_discrepancies (occurred_at);
+
+CREATE TABLE quality_checks (
+    name       text PRIMARY KEY,
+    problems   bigint      NOT NULL,
+    checked_at timestamptz NOT NULL DEFAULT now()
+);
+
+CREATE TABLE rebuild.fact_assessments (LIKE public.fact_assessments INCLUDING ALL);
+CREATE TABLE rebuild.fact_discrepancies (LIKE public.fact_discrepancies INCLUDING ALL);
+GRANT SELECT, INSERT, UPDATE, DELETE ON rebuild.fact_assessments, rebuild.fact_discrepancies TO reporting_app;
+```
+
 Actors and targets are stored exactly as the event names them (`usr_…`, or the name of a service), because the hash covers them. There is one audit chain per Kafka partition number. `hash = SHA-256(prev_hash || canonical JSON of the record)`. The consumer locks its `chain_heads` row, so the sequence has no gaps. The latest head of each chain is written to object storage daily, so a rewritten chain can be detected.
 
 ### 3.10 Migration rules
@@ -1215,7 +1252,7 @@ Replication factor is 1 locally, and 3 with `min.insync.replicas = 2` in the Kub
 | `transaction.created`, `transaction.under_review`, `transaction.posted`, `transaction.completed`, `transaction.rejected`, `transaction.failed`, `transaction.cancelled`, `transaction.expired`, `transaction.reversed` | Transaction | Risk, Notification, Reporting |
 | `risk.assessment_completed` | Risk | Reporting |
 | `risk.review_decided` | Risk | Transaction, Reporting |
-| `reconciliation.run_completed`, `reconciliation.discrepancy_detected` | Reconciliation | Reporting (dashboards, Phase 6) |
+| `reconciliation.run_completed`, `reconciliation.discrepancy_detected` | Reconciliation | Reporting (analytics) |
 | `notification.delivery_failed` | Notification | Reporting |
 | `audit.recorded` | All | Reporting (audit) |
 
@@ -1563,10 +1600,12 @@ Request → validate → store with outbox → saga → ledger posting → outbo
 ### 8.2 Analytics pipeline
 
 1. Reporting consumers upsert `fact_transactions` and `balance_history` with a version check.
-2. Each change marks its minute in `rollup_dirty`.
-3. Every 5 seconds a job recalculates dirty minutes from the facts and replaces the rows.
+2. Each change adds a mark for its minute to `rollup_dirty`, in the same database transaction.
+3. Every 5 seconds a job takes the marks away, recalculates those minutes from the facts and replaces the rows, all in one database transaction. A mark that is committed later stays for the next run.
 
-Recalculating, rather than adding to counters, makes duplicates, late events and replays harmless.
+Recalculating, rather than adding to counters, makes duplicates, late events and replays harmless. A transaction belongs to the minute in which it was **created**, so all counts of a minute speak about the same transactions, and they change until the last one has ended.
+
+Every 5 minutes a job checks the last two days: rollups equal a direct count, values are possible, no transaction is stored twice, every assessment has its transaction, and no minute waits longer than a minute. A problem makes `quality.status` `SUSPECT` in each answer of the analytics API. `python -m reporting_service check` does the same for all data. The invariant checker compares the facts with the Transaction Service, which no service may do. `python -m reporting_service backfill` recalculates every minute.
 
 | Metric | Source |
 |---|---|

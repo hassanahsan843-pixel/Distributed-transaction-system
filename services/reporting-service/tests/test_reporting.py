@@ -6,7 +6,6 @@ import json
 import random
 import uuid
 from collections.abc import AsyncIterator
-from pathlib import Path
 from typing import Any
 
 import psycopg
@@ -17,10 +16,8 @@ from reporting_service import audit_log, dead_letters, rebuild
 from reporting_service.audit_log import Broken, record_of, store, verify
 from reporting_service.main import service
 from reporting_service.projections import TABLES
-from support import Running, plain_url, running, signed_in
+from support import STORAGE, Running, example, plain_url, running, signed_in
 
-SCHEMAS = Path(__file__).resolve().parents[3] / "shared/event-schemas"
-STORAGE: dict[str, Any] = {"s3_access_key": "none", "s3_secret_key": "none"}
 AUDITOR, OPERATOR = signed_in("AUDITOR"), signed_in("OPERATOR")
 
 
@@ -28,12 +25,6 @@ AUDITOR, OPERATOR = signed_in("AUDITOR"), signed_in("OPERATOR")
 async def app() -> AsyncIterator[Running]:
     async with running(service, **STORAGE) as started:
         yield started
-
-
-def example(name: str, version: int = 1, **data: Any) -> dict[str, Any]:
-    found: dict[str, Any] = json.loads((SCHEMAS / name / "v1.json").read_text("utf-8"))["examples"][0]
-    changed = {"event_id": encode("evt", new_id()), "aggregate_version": version, "data": found["data"] | data}
-    return found | changed
 
 
 async def audit(app: Running, *events: dict[str, Any], chain: int = 0) -> list[str]:

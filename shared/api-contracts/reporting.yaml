@@ -99,6 +99,7 @@ paths:
                   enum:
                   - DAILY_SUMMARY
                   - FAILURES
+                  - RISK
       responses:
         '202':
           description: Ordered
@@ -417,6 +418,90 @@ paths:
           $ref: ./common.yaml#/components/responses/TooManyRequests
         '503':
           $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/analytics/summary:
+    get:
+      operationId: analyticsSummary
+      summary: Totals of a period
+      description: Grouped by the time when a transaction was created, in UTC. Without a period, the last 24 hours. At most 31 days.
+      x-permission: analytics:read
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - name: start
+        in: query
+        required: false
+        schema: { type: string, format: date-time }
+      - name: end
+        in: query
+        required: false
+        schema: { type: string, format: date-time }
+      responses:
+        '200':
+          description: Aggregates, with the time and the quality of the data
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsSummary'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
+  /api/v1/analytics/timeseries:
+    get:
+      operationId: analyticsTimeseries
+      summary: Totals for each minute, hour or day
+      description: At most 1 day of minutes, 31 days of hours or 366 days of days. Times without a transaction are included with zeros.
+      x-permission: analytics:read
+      security:
+      - userToken: []
+      parameters:
+      - $ref: ./common.yaml#/components/parameters/CorrelationId
+      - name: start
+        in: query
+        required: false
+        schema: { type: string, format: date-time }
+      - name: end
+        in: query
+        required: false
+        schema: { type: string, format: date-time }
+      - name: step
+        in: query
+        required: false
+        schema: { type: string, enum: [minute, hour, day], default: minute }
+      - name: currency
+        in: query
+        required: false
+        schema: { type: string, enum: [USD], default: USD }
+      responses:
+        '200':
+          description: Aggregates, with the time and the quality of the data
+          headers:
+            X-Correlation-ID:
+              $ref: ./common.yaml#/components/headers/CorrelationId
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/AnalyticsSeries'
+        '401':
+          $ref: ./common.yaml#/components/responses/Unauthorized
+        '403':
+          $ref: ./common.yaml#/components/responses/Forbidden
+        '422':
+          $ref: ./common.yaml#/components/responses/Unprocessable
+        '429':
+          $ref: ./common.yaml#/components/responses/TooManyRequests
+        '503':
+          $ref: ./common.yaml#/components/responses/Unavailable
   /api/v1/ops/dlq:
     get:
       operationId: listDeadLetters
@@ -560,6 +645,83 @@ components:
         failed_jobs_last_hour: { type: [number, "null"] }
         open_discrepancies: { type: [number, "null"] }
         backup_age_seconds: { type: [number, "null"] }
+    DataQuality:
+      type: object
+      additionalProperties: false
+      description: The last automatic checks. SUSPECT means that the numbers can be wrong
+      required: [status, checked_at, problems]
+      properties:
+        status: { type: string, enum: [OK, SUSPECT, UNKNOWN] }
+        checked_at: { type: [string, "null"], format: date-time }
+        problems: { type: object, additionalProperties: { type: integer, minimum: 0 } }
+    AnalyticsVolume:
+      type: object
+      additionalProperties: false
+      required: [currency, created, completed, rejected, failed, completed_value, average_value]
+      properties:
+        currency: { type: string }
+        created: { type: integer, minimum: 0 }
+        completed: { type: integer, minimum: 0 }
+        rejected: { type: integer, minimum: 0 }
+        failed: { type: integer, minimum: 0 }
+        completed_value: { $ref: ./common.yaml#/components/schemas/Money }
+        average_value:
+          anyOf:
+          - $ref: ./common.yaml#/components/schemas/Money
+          - type: 'null'
+    AnalyticsSummary:
+      type: object
+      additionalProperties: false
+      required: [start, end, data_as_of, quality, transactions_per_minute, failure_ratio, latency_p95_ms, active_accounts, volumes, risk_decisions, risk_scores, risk_without_score, discrepancies]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        data_as_of: { type: [string, "null"], format: date-time }
+        quality: { $ref: '#/components/schemas/DataQuality' }
+        transactions_per_minute: { type: number, minimum: 0 }
+        failure_ratio: { type: [number, "null"], description: Technical failures only. A refused transaction is not a failure }
+        latency_p95_ms: { type: [integer, "null"] }
+        active_accounts: { type: integer, minimum: 0 }
+        volumes: { type: array, items: { $ref: '#/components/schemas/AnalyticsVolume' } }
+        risk_decisions:
+          type: object
+          additionalProperties: false
+          required: [approve, review, reject]
+          properties: { approve: { type: integer, minimum: 0 }, review: { type: integer, minimum: 0 }, reject: { type: integer, minimum: 0 } }
+        risk_scores:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [score_from, score_to, count]
+            properties: { score_from: { type: number }, score_to: { type: number }, count: { type: integer, minimum: 0 } }
+        risk_without_score: { type: integer, minimum: 0, description: Assessed by rules only }
+        discrepancies: { type: integer, minimum: 0 }
+    AnalyticsSeries:
+      type: object
+      additionalProperties: false
+      required: [start, end, data_as_of, quality, step, currency, points]
+      properties:
+        start: { type: string, format: date-time }
+        end: { type: string, format: date-time }
+        data_as_of: { type: [string, "null"], format: date-time }
+        quality: { $ref: '#/components/schemas/DataQuality' }
+        step: { type: string, enum: [minute, hour, day] }
+        currency: { type: string }
+        points:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [at, created, completed, rejected, failed, completed_value, latency_p95_ms]
+            properties:
+              at: { type: string, format: date-time }
+              created: { type: integer, minimum: 0 }
+              completed: { type: integer, minimum: 0 }
+              rejected: { type: integer, minimum: 0 }
+              failed: { type: integer, minimum: 0 }
+              completed_value: { $ref: ./common.yaml#/components/schemas/Money }
+              latency_p95_ms: { type: [integer, "null"], description: "For hours and days, the slowest minute" }
     BalancePoint:
       type: object
       additionalProperties: false
@@ -743,6 +905,7 @@ components:
           - STATEMENT
           - DAILY_SUMMARY
           - FAILURES
+          - RISK
         status:
           type: string
           enum:

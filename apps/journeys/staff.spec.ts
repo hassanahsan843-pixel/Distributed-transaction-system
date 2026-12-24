@@ -131,9 +131,14 @@ test("each role sees its own views, and the API refuses the others", async ({ br
   await expect(auditor.getByRole("table")).toBeVisible();
   await expect(auditor.getByRole("link", { name: "Users" })).toHaveCount(0);
   await accessible(auditor);
-  const operator = await enter(browser, "operator", "operations");
+  const operator = await enter(browser, "operator", "operations", "/monitoring");
   await expect(operator.getByRole("heading", { name: "Monitoring" })).toBeVisible();
   await expect(operator.getByText("Completed transactions per second")).toBeVisible();
+  await accessible(operator);
+  await operator.getByRole("link", { name: "Analytics" }).click();
+  await expect(operator.getByRole("img", { name: /^Transactions per hour. Highest: / })).toBeVisible({ timeout: 15_000 });
+  await operator.getByText("All values as a table").click();
+  await expect(operator.getByRole("table")).toBeVisible();
   await accessible(operator);
   await expect(operator.getByRole("link", { name: "Ledger" })).toHaveCount(0);
   await operator.goto(`${SITE.operations}/ledger`);
@@ -143,9 +148,9 @@ test("each role sees its own views, and the API refuses the others", async ({ br
   const status = await cleo.evaluate(async () => {
     const { access_token } = await (await fetch("/api/v1/auth/refresh", { method: "POST" })).json();
     const get = async (path: string) => (await fetch(path, { headers: { Authorization: `Bearer ${access_token}` } })).status;
-    return [await get("/api/v1/admin/users"), await get("/api/v1/ledger/trial-balance"), await get("/api/v1/risk/reviews"), await get("/api/v1/ops/metrics"), await get("/api/v1/audit")];
+    return [await get("/api/v1/admin/users"), await get("/api/v1/ledger/trial-balance"), await get("/api/v1/risk/reviews"), await get("/api/v1/ops/metrics"), await get("/api/v1/audit"), await get("/api/v1/analytics/summary")];
   });
-  expect(status).toEqual([403, 403, 403, 403, 403]);
+  expect(status).toEqual([403, 403, 403, 403, 403, 403]);
 });
 
 test("security headers and paths that must not exist", async ({ request, browser }) => {

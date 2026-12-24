@@ -52,6 +52,7 @@ PERMISSIONS: dict[str, frozenset[str]] = {
     "reports:statement": frozenset({CUSTOMER, FINANCE}),
     "reports:create": frozenset({FINANCE}),
     "reports:read": frozenset({CUSTOMER, FINANCE}),
+    "analytics:read": frozenset({ADMIN, FINANCE, OPERATOR}),
     "audit:read": frozenset({ADMIN, AUDITOR}),
     "dlq:read": frozenset({OPERATOR}),
     "ops:health": frozenset({OPERATOR, ADMIN}),

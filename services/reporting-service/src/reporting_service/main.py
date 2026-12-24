@@ -1,4 +1,4 @@
-"""Commands: serve, relay, consume, schedule, background, migrate, rebuild, verify-audit."""
+"""Commands: serve, relay, consume, schedule, background, migrate, rebuild, backfill, check, verify-audit."""
 
 import asyncio
 import logging
@@ -11,6 +11,7 @@ from dtps_kit.settings import Settings
 from dtps_kit.storage import Storage, StorageSettings
 
 from reporting_service import audit_heads, audit_log, dead_letters, projections
+from reporting_service.analytics import Analytics
 from reporting_service.api import router
 from reporting_service.application import Reports
 from reporting_service.documents import Documents
@@ -27,6 +28,7 @@ class ReportingSettings(Settings, StorageSettings):
 
 def configure(resources: Resources) -> None:
     resources.extra["reports"] = Reports(resources.db)
+    resources.extra["analytics"] = Analytics(resources.db)
     resources.extra["dead_letters"] = dead_letters.DeadLetters(resources.db)
     settings = resources.settings
     assert isinstance(settings, ReportingSettings)  # noqa: S101
@@ -38,17 +40,40 @@ def configure(resources: Resources) -> None:
 
 async def schedule(resources: Resources, stop: asyncio.Event) -> None:
     documents: Documents = resources.extra["documents"]
+    analytics: Analytics = resources.extra["analytics"]
 
     async def export() -> int:
         return await audit_heads.export(resources.db, resources.extra["files"])
 
-    jobs = [Job("reports", 1, documents.work), Job("expire", 3600, documents.expire), Job("audit_heads", 600, export)]
+    async def check() -> int:
+        return sum((await analytics.check()).values())
+
+    jobs = [
+        Job("reports", 1, documents.work),
+        Job("rollups", 5, analytics.refresh),
+        Job("quality", 300, check),
+        Job("expire", 3600, documents.expire),
+        Job("audit_heads", 600, export),
+    ]
     await run_jobs(resources.db, jobs, stop)
 
 
 async def rebuild_command(resources: Resources) -> None:
     for table, count in (await rebuild(resources.db, resources.settings.kafka_servers)).items():
         print(f"{table}: {count} rows were different and are corrected")
+
+
+async def backfill(resources: Resources) -> None:
+    print(f"{await resources.extra['analytics'].backfill()} minutes are calculated again")
+
+
+async def check(resources: Resources) -> None:
+    """Of everything that is stored. Ends with 1 if something is wrong."""
+    found = await resources.extra["analytics"].check(None)
+    for name, problems in found.items():
+        print(f"{name}: {problems}")
+    if any(found.values()):
+        sys.exit(1)
 
 
 async def verify_audit(resources: Resources) -> None:
@@ -74,5 +99,5 @@ service = Service(
     configure=configure,
     subscriptions=[projections.SUBSCRIPTION, audit_log.SUBSCRIPTION, dead_letters.SUBSCRIPTION],
     loops={"schedule": schedule},
-    commands={"rebuild": rebuild_command, "verify-audit": verify_audit},
+    commands={"rebuild": rebuild_command, "backfill": backfill, "check": check, "verify-audit": verify_audit},
 )

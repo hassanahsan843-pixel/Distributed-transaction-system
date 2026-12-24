@@ -4,7 +4,8 @@ import csv
 import io
 import json
 from collections.abc import Iterable
-from datetime import date, datetime
+from datetime import date, datetime, timedelta
+from decimal import Decimal
 from typing import Annotated, Any, Literal, Self
 from uuid import UUID
 
@@ -14,8 +15,9 @@ from dtps_kit.money import Money
 from dtps_kit.service import Resources, resources_of
 from dtps_kit.web import Body, Limit, Page, client_ip, number_cursor, page, uuid_cursor
 from fastapi import APIRouter, Depends, Query, Request, Response
-from pydantic import BaseModel, Field
+from pydantic import AwareDatetime, BaseModel, Field
 
+from reporting_service.analytics import LONGEST, Analytics, Step
 from reporting_service.application import AuditFilter, Reports
 from reporting_service.dead_letters import DeadLetters
 from reporting_service.documents import Documents
@@ -91,7 +93,7 @@ class DeadLetter(BaseModel):
 
 class Report(BaseModel):
     id: UUID
-    kind: Literal["STATEMENT", "DAILY_SUMMARY", "FAILURES"]
+    kind: Literal["STATEMENT", "DAILY_SUMMARY", "FAILURES", "RISK"]
     status: Literal["QUEUED", "RUNNING", "READY", "FAILED"]
     parameters: dict[str, str]
     data_as_of: datetime | None
@@ -117,7 +119,7 @@ class StatementRequest(Period):
 
 
 class ReportRequest(Period):
-    kind: Literal["DAILY_SUMMARY", "FAILURES"]
+    kind: Literal["DAILY_SUMMARY", "FAILURES", "RISK"]
 
 
 class Reason(Body):
@@ -304,3 +306,136 @@ async def health(cases: Annotated[Monitoring, Depends(monitoring)]) -> Health:
 @router.get("/ops/metrics", dependencies=[Depends(requires("ops:metrics"))])
 async def metrics(cases: Annotated[Monitoring, Depends(monitoring)]) -> Metrics:
     return Metrics(as_of=now(), window=WINDOW, **await cases.values())
+
+
+class Quality(BaseModel):
+    status: Literal["OK", "SUSPECT", "UNKNOWN"]
+    checked_at: datetime | None
+    problems: dict[str, int]
+
+
+class Freshness(BaseModel):
+    start: datetime
+    end: datetime
+    data_as_of: datetime | None
+    quality: Quality
+
+
+class Volume(BaseModel):
+    currency: str
+    created: int
+    completed: int
+    rejected: int
+    failed: int
+    completed_value: str
+    average_value: str | None
+
+
+class Decisions(BaseModel):
+    approve: int
+    review: int
+    reject: int
+
+
+class ScoreBand(BaseModel):
+    score_from: float
+    score_to: float
+    count: int
+
+
+class Summary(Freshness):
+    transactions_per_minute: float
+    failure_ratio: float | None
+    latency_p95_ms: int | None
+    active_accounts: int
+    volumes: list[Volume]
+    risk_decisions: Decisions
+    risk_scores: list[ScoreBand]
+    risk_without_score: int
+    discrepancies: int
+
+
+class Point(BaseModel):
+    at: datetime
+    created: int
+    completed: int
+    rejected: int
+    failed: int
+    completed_value: str
+    latency_p95_ms: int | None
+
+
+class TimeSeries(Freshness):
+    step: Step
+    currency: str
+    points: list[Point]
+
+
+def analytics(resources: Annotated[Resources, Depends(resources_of)]) -> Analytics:
+    return resources.extra["analytics"]  # type: ignore[no-any-return]
+
+
+Numbers = Annotated[Analytics, Depends(analytics)]
+Analyst = Depends(requires("analytics:read"))
+
+
+async def freshness(cases: Analytics, start: datetime, end: datetime) -> dict[str, Any]:
+    checks, newest = await cases.quality()
+    wrong = {row.name: row.problems for row in checks if row.problems}
+    oldest = min((row.checked_at for row in checks), default=None)
+    quality = Quality(status="SUSPECT" if wrong else "OK" if checks else "UNKNOWN", checked_at=oldest, problems=wrong)
+    return {"start": start, "end": end, "data_as_of": newest, "quality": quality}
+
+
+@router.get("/analytics/summary", dependencies=[Analyst])
+async def analytics_summary(
+    cases: Numbers, start: AwareDatetime | None = None, end: AwareDatetime | None = None
+) -> Summary:
+    begin, finish = cases.period(start, end, timedelta(days=31))
+    found = await cases.summary(begin, finish)
+    created, failed = (sum(getattr(row, name) for row in found["totals"]) for name in ("created", "failed"))
+
+    def volume(row: Any) -> Volume:
+        # A statistic for people, so it may be rounded. No account ever sees it
+        average = str((row.completed_value / row.completed).quantize(Decimal("0.01"))) if row.completed else None
+        return Volume(
+            currency=row.currency,
+            created=row.created,
+            completed=row.completed,
+            rejected=row.rejected,
+            failed=row.failed,
+            completed_value=str(Money(row.completed_value, row.currency)),
+            average_value=average,
+        )
+
+    scores = found["scores"]
+    return Summary(
+        **await freshness(cases, begin, finish),
+        transactions_per_minute=round(created / ((finish - begin).total_seconds() / 60), 3),
+        failure_ratio=round(failed / created, 6) if created else None,
+        latency_p95_ms=found["latency_p95_ms"],
+        active_accounts=found["active_accounts"],
+        volumes=[volume(row) for row in found["totals"]],
+        risk_decisions=Decisions(**{n: found["decisions"].get(n.upper(), 0) for n in Decisions.model_fields}),
+        risk_scores=[ScoreBand(score_from=i / 10, score_to=(i + 1) / 10, count=scores.get(i, 0)) for i in range(10)],
+        risk_without_score=scores.get(None, 0),
+        discrepancies=found["discrepancies"],
+    )
+
+
+@router.get("/analytics/timeseries", dependencies=[Analyst])
+async def analytics_timeseries(
+    cases: Numbers,
+    step: Step = "minute",
+    currency: Literal["USD"] = "USD",
+    start: AwareDatetime | None = None,
+    end: AwareDatetime | None = None,
+) -> TimeSeries:
+    begin, finish = cases.period(start, end, LONGEST[step])
+    rows = await cases.series(begin, finish, step, currency)
+    names = [n for n in Point.model_fields if n != "completed_value"]
+    points = [
+        Point(**{n: getattr(row, n) for n in names}, completed_value=str(Money(row.completed_value, currency)))
+        for row in rows
+    ]
+    return TimeSeries(**await freshness(cases, begin, finish), step=step, currency=currency, points=points)

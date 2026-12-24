@@ -2,6 +2,7 @@
 
 from datetime import datetime
 from decimal import Decimal
+from uuid import UUID
 
 from dtps_kit.consumer import Envelope, Subscription
 from dtps_kit.db import execute
@@ -36,6 +37,11 @@ async def transaction_changed(connection: AsyncConnection, envelope: Envelope) -
         completed=at if envelope["event_type"] == "transaction.completed" else None,
         version=envelope["aggregate_version"],
     )
+    await execute(
+        connection,
+        "INSERT INTO rollup_dirty (bucket) VALUES (date_trunc('minute', CAST(:created AS timestamptz)))",
+        created=datetime.fromisoformat(data["created_at"]),
+    )
 
 
 async def balance_changed(connection: AsyncConnection, envelope: Envelope) -> None:
@@ -64,6 +70,34 @@ async def account_created(connection: AsyncConnection, envelope: Envelope) -> No
     )
 
 
+async def assessed(connection: AsyncConnection, envelope: Envelope) -> None:
+    data = envelope["data"]
+    await execute(
+        connection,
+        """INSERT INTO fact_assessments (transaction_id, kind, decision, score, reasons, occurred_at)
+           VALUES (:id, :kind, :decision, :score, :reasons, :at) ON CONFLICT DO NOTHING""",
+        id=decode("txn", data["transaction_id"]),
+        kind=data["kind"],
+        decision=data["decision"],
+        score=None if data["score"] is None else Decimal(str(data["score"])),
+        reasons=data["reasons"],
+        at=datetime.fromisoformat(envelope["occurred_at"]),
+    )
+
+
+async def discrepancy_detected(connection: AsyncConnection, envelope: Envelope) -> None:
+    data = envelope["data"]
+    await execute(
+        connection,
+        """INSERT INTO fact_discrepancies (discrepancy_id, type, severity, occurred_at)
+           VALUES (:id, :type, :severity, :at) ON CONFLICT DO NOTHING""",
+        id=UUID(data["discrepancy_id"]),
+        type=data["type"],
+        severity=data["severity"],
+        at=datetime.fromisoformat(envelope["occurred_at"]),
+    )
+
+
 TRANSACTION_EVENTS = [
     f"transaction.{name}"
     for name in (
@@ -74,13 +108,20 @@ HANDLERS = {
     **dict.fromkeys(TRANSACTION_EVENTS, transaction_changed),
     "ledger.balance_changed": balance_changed,
     "account.created": account_created,
+    "risk.assessment_completed": assessed,
+    "reconciliation.discrepancy_detected": discrepancy_detected,
 }
 # Key columns of each table, for the rebuild. The version tells which of two rows is newer
 TABLES = {
     "fact_transactions": ("transaction_id", "created_at"),
     "balance_history": ("account_id", "version"),
     "dim_accounts": ("account_id",),
+    "fact_assessments": ("transaction_id", "kind"),
+    "fact_discrepancies": ("discrepancy_id",),
 }
+VERSIONED = {"fact_transactions", "balance_history"}
 SUBSCRIPTION = Subscription(
-    ["dtps.transaction.events.v1", "dtps.ledger.events.v1", "dtps.account.events.v1"], HANDLERS, patient=False
+    [f"dtps.{name}.events.v1" for name in ("transaction", "ledger", "account", "risk", "reconciliation")],
+    HANDLERS,
+    patient=False,
 )

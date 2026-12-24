@@ -12,6 +12,7 @@ from typing import Any
 
 import httpx
 import psycopg
+from invariants import check_reporting
 from redis.asyncio import Redis
 
 GATEWAY = os.environ.get("DTPS_GATEWAY", "http://gateway:8080")
@@ -43,6 +44,12 @@ def kill_rounds() -> int:
 
 def database(service: str) -> str:
     return (SECRETS / f"{service}/dtps_database_url").read_text("utf-8").replace("+psycopg", "")
+
+
+async def analytics_agree() -> bool | None:
+    """For `until`: every transaction has arrived in the read model, and the totals equal a direct count."""
+    found = await asyncio.to_thread(check_reporting, database("transaction"), database("reporting"))
+    return None if found else True
 
 
 def frequency_rules(enabled: bool) -> None:

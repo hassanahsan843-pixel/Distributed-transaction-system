@@ -117,6 +117,7 @@ Customers, administrators, finance operators, risk analysts, auditors, monitorin
 | View model performance | – | – | – | all | read | – |
 | View audit log | – | all | – | – | all | – |
 | Manage users and roles | – | all | – | – | – | – |
+| View analytics | – | all | all | – | – | all |
 | View system health, replay DLQ | – | health only | – | – | – | all |
 
 ### 2.3 Mandatory restrictions

@@ -124,7 +124,7 @@ export function Reports() {
     <Page title="Reports">
       <Panel>
         <form onSubmit={form.onSubmit} className="grid items-end gap-4 sm:grid-cols-4">
-          <Select label="Report" name="kind"><option value="DAILY_SUMMARY">Daily summary</option><option value="FAILURES">Failed transactions</option></Select>
+          <Select label="Report" name="kind"><option value="DAILY_SUMMARY">Daily summary</option><option value="FAILURES">Failed transactions</option><option value="RISK">Risk decisions</option></Select>
           <Input label="First day" type="date" name="from" max={today} defaultValue={`${today.slice(0, 8)}01`} required error={form.fields.period_from} /><Input label="Last day" type="date" name="to" max={today} defaultValue={today} required error={form.fields.period_to} />
           <Button type="submit" look="primary" busy={form.busy}>Create report</Button>
         </form>

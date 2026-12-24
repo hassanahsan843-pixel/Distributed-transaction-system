@@ -137,6 +137,7 @@ static_resources:
                           route: { cluster: storage, timeout: 60s }
                         - { match: { path_separated_prefix: /api/v1/risk }, route: { cluster: risk, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/admin/reconciliation }, route: { cluster: reconciliation, timeout: 15s } }
+                        - { match: { path_separated_prefix: /api/v1/analytics }, route: { cluster: reporting, timeout: 15s } }
                         - { match: { path_separated_prefix: /api/v1/ops }, route: { cluster: reporting, timeout: 15s } }
                         # Everything else under these paths does not exist, instead of being a page of an application
                         - { match: { path_separated_prefix: /api }, direct_response: { status: 404 } }

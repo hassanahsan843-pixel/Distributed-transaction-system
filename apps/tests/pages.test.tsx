@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from "react-router";
 import { afterEach, beforeAll, beforeEach, expect, test, vi } from "vitest";
 import { Session } from "@shared/auth/index.tsx";
 import { setToken } from "@shared/auth/session.ts";
+import { Bars, ceiling } from "@shared/ui/analytics.tsx";
 import { Approval } from "@shared/ui/staff.tsx";
 import { prepare } from "../customer-dashboard/src/features/intent.ts";
 import { SendMoney } from "../customer-dashboard/src/routes/send.tsx";
@@ -85,4 +86,12 @@ test("another role gets no view, and a maker gets no decision", async () => {
   show(<><Approval item={{ ...item, requested_by: ME }} title="Mine" facts={[]} decide={async () => {}} /><Approval item={{ ...item, requested_by: `usr_${"2".repeat(32)}` }} title="Theirs" facts={[]} decide={async () => {}} /></>, ["FINANCE"]);
   expect(await screen.findByText(/Somebody else must decide/)).toBeTruthy();
   expect(screen.getAllByRole("button", { name: "Approve" })).toHaveLength(1);
+});
+
+test("a chart says its highest value, shows a gap for missing data and ends at a round number", async () => {
+  const point = (hour: string, latency_p95_ms: number | null) => ({ at: `2026-01-01T${hour}:00:00Z`, created: 1, completed: 1, rejected: 0, failed: 0, completed_value: "1.00", latency_p95_ms });
+  const { container } = render(<Bars title="Speed" points={[point("10", 300), point("11", null), point("12", 700)]} value={(p) => p.latency_p95_ms} show={(n) => `${n} ms`} />);
+  expect(screen.getByRole("img").getAttribute("aria-label")).toMatch(/^Speed\. Highest: 700 ms at /);
+  expect([...container.querySelectorAll<HTMLElement>("[style]")].map((bar) => bar.style.height)).toEqual(["30%", "0%", "70%"]);
+  expect([0, 0.3, 7, 10, 11, 480, 501].map(ceiling)).toEqual([1, 0.5, 10, 10, 20, 500, 1000]);
 });

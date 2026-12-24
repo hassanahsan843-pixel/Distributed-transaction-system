@@ -31,7 +31,7 @@ Connection = psycopg.Connection[tuple[object, ...]]
 def reference_sql(database: str) -> str:
     parts = []
     for block in re.findall(r"```sql\n(.*?)```", BLUEPRINT, re.S):
-        names = [n.strip() for n in block.splitlines()[0].removeprefix("-- db:").split(",")]
+        names = [n.split("(")[0].strip() for n in block.splitlines()[0].removeprefix("-- db:").split(",")]
         if database in names or names == ["all"]:
             parts.append(block)
     return "\n".join(parts)

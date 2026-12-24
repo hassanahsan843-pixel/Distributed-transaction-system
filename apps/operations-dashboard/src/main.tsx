@@ -2,6 +2,7 @@ import { Navigate, Route, Routes } from "react-router";
 import { api, data } from "@shared/api-client/index.ts";
 import { Session, useRole } from "@shared/auth/index.tsx";
 import { Page } from "@shared/ui/index.tsx";
+import { Analytics } from "@shared/ui/analytics.tsx";
 import { Shell, start } from "@shared/ui/shell.tsx";
 import { Act } from "@shared/ui/staff.tsx";
 import { StaffTransaction, StaffTransactions } from "@shared/ui/transactions.tsx";
@@ -16,6 +17,7 @@ function Inside() {
     ...(finance ? [{ to: "/ledger", name: "Ledger" }, { to: "/reconciliation", name: "Reconciliation" }, { to: "/discrepancies", name: "Discrepancies" }, { to: "/approvals", name: "Approvals" }, { to: "/booking", name: "Deposits and adjustments" }, { to: "/reports", name: "Reports" }] : []),
     ...(risk ? [{ to: "/reviews", name: "Risk reviews" }] : []),
     ...(finance || risk ? [{ to: "/transactions", name: "Transactions" }] : []),
+    ...(finance || operator ? [{ to: "/analytics", name: "Analytics" }] : []),
     ...(operator ? [{ to: "/monitoring", name: "Monitoring" }, { to: "/dead-letters", name: "Failed events" }] : []),
   ];
   return (
@@ -26,6 +28,7 @@ function Inside() {
         {risk && <><Route path="/reviews" element={<Reviews />} /><Route path="/reviews/:id" element={<ReviewPage />} /></>}
         {(finance || risk) && <><Route path="/transactions" element={<StaffTransactions />} />
           <Route path="/transactions/:id" element={<StaffTransaction actions={(t) => finance && t.type === "TRANSFER" && t.status === "COMPLETED" && !t.reversal_transaction_id && <Reverse id={t.id} />} />} /></>}
+        {(finance || operator) && <Route path="/analytics" element={<Analytics />} />}
         {operator && <><Route path="/monitoring" element={<Monitoring />} /><Route path="/dead-letters" element={<DeadLetters />} /></>}
         <Route path="*" element={<Page title="Page not found"><p>There is no such page, or your role does not include it.</p></Page>} />
       </Routes>

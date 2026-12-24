@@ -9,6 +9,7 @@ from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
 from dataclasses import dataclass
 from functools import cache
+from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
 
@@ -19,7 +20,7 @@ from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
 from dtps_kit.bootstrap import create_service_database
 from dtps_kit.consumer import Handler, process
 from dtps_kit.db import execute, fetch_all
-from dtps_kit.ids import new_id
+from dtps_kit.ids import encode, new_id
 from dtps_kit.service import Resources, Service
 from fastapi import FastAPI
 from identity_service.crypto import SigningKeys
@@ -29,11 +30,23 @@ POSTGRES = os.environ.get("DTPS_TEST_POSTGRES_URL", "")
 REDIS = os.environ.get("DTPS_TEST_REDIS_URL", "redis://redis:6379/0")
 ISSUER = "https://dtps.local"
 ORIGIN = "https://app.dtps.test"
+SCHEMAS = Path(__file__).resolve().parents[1] / "shared/event-schemas"
 PEM = (
     Ed25519PrivateKey.generate()
     .private_bytes(serialization.Encoding.PEM, serialization.PrivateFormat.PKCS8, serialization.NoEncryption())
     .decode()
 )
+
+
+# Settings of the Reporting Service in tests that need no files
+STORAGE: dict[str, Any] = {"s3_access_key": "none", "s3_secret_key": "none"}
+
+
+def example(name: str, version: int = 1, **data: Any) -> dict[str, Any]:
+    """An event as in its schema, with other data. A new event each time."""
+    found: dict[str, Any] = json.loads((SCHEMAS / name / "v1.json").read_text("utf-8"))["examples"][0]
+    changed = {"event_id": encode("evt", new_id()), "aggregate_version": version, "data": found["data"] | data}
+    return found | changed
 
 
 @cache

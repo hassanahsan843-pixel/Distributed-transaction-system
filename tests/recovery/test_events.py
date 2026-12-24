@@ -10,6 +10,7 @@ from e2e.client import (
     GATEWAY,
     SECRETS,
     administrator,
+    analytics_agree,
     customer,
     employee,
     finished,
@@ -87,6 +88,7 @@ async def outages() -> None:
             return True if same and done and len(rows("reporting", audit, sent)) == count else None
 
         await until(complete, 150)
+        await until(analytics_agree, 60)  # FR-16, with everything that this test has repeated and delayed
         assert len(set(rows("notification", mail, sent))) == 2 * count, "two different messages for each transfer"
         changes = (
             "SELECT count(*), count(DISTINCT version), max(version) FROM balance_history WHERE account_id = %s::uuid"

@@ -1,6 +1,8 @@
 """Checks the financial invariants INV-1 to INV-9 of the Blueprint, section 12.1, directly in the databases.
 
-    python tools/invariant-checker/invariants.py LEDGER_URL [TRANSACTION_URL] [--running]
+With a third URL, also that the analytics know every transaction (FR-16, acceptance 1), but not with `--running`.
+
+    python tools/invariant-checker/invariants.py LEDGER_URL [TRANSACTION_URL [REPORTING_URL]] [--running]
 
 Prints every violation and exits with 1 if there is any. `--running` skips the checks that need a quiet system.
 """
@@ -159,6 +161,43 @@ def check_transactions(ledger_url: str, transaction_url: str, quiet: bool = True
     return found
 
 
+def check_reporting(transaction_url: str, reporting_url: str) -> list[Violation]:
+    """The read model has every transaction with its last state, and the totals equal a direct count at the source.
+
+    Exact only when all events have arrived. Needs no knowledge of how the Reporting Service calculates.
+    """
+    columns = "id, created_at, type, status, amount, currency, source_account_id, destination_account_id, version"
+    source = {tuple(r) for r in _rows(transaction_url, f"SELECT {columns} FROM transactions")}  # noqa: S608
+    facts = columns.replace("id,", "transaction_id AS id,", 1)
+    known = {tuple(r) for r in _rows(reporting_url, f"SELECT {facts} FROM fact_transactions")}  # noqa: S608
+    found = [Violation("FR-16 the read model has every transaction", str(r)) for r in source - known]
+    found += [Violation("FR-16 the read model has nothing else", str(r)) for r in known - source]
+    count = {
+        r.bucket: tuple(r)[1:]
+        for r in _rows(
+            transaction_url,
+            """SELECT date_trunc('minute', created_at, 'UTC') AS bucket, count(*),
+                      count(*) FILTER (WHERE status IN ('COMPLETED','REVERSED')),
+                      count(*) FILTER (WHERE status = 'REJECTED'), count(*) FILTER (WHERE status = 'FAILED'),
+                      coalesce(sum(amount) FILTER (WHERE status IN ('COMPLETED','REVERSED')), 0)
+                 FROM transactions GROUP BY 1""",
+        )
+    }
+    stored = {
+        r.bucket: tuple(r)[1:]
+        for r in _rows(
+            reporting_url,
+            """SELECT bucket, sum(created_count), sum(completed_count), sum(rejected_count), sum(failed_count),
+                      sum(completed_value) FROM rollup_minute GROUP BY 1""",
+        )
+    }
+    return found + [
+        Violation("FR-16 aggregates equal a direct count", f"{at}: {count.get(at)} and {stored.get(at)}")
+        for at in sorted(count.keys() | stored.keys())
+        if count.get(at) != stored.get(at)
+    ]
+
+
 def main() -> None:
     urls = [a for a in sys.argv[1:] if not a.startswith("--")]
     if not urls:
@@ -166,6 +205,8 @@ def main() -> None:
     found = check_ledger(urls[0])
     if len(urls) > 1:
         found += check_transactions(urls[0], urls[1], quiet="--running" not in sys.argv)
+    if len(urls) > 2 and "--running" not in sys.argv:
+        found += check_reporting(urls[1], urls[2])
     for violation in found[:50]:
         print(f"VIOLATED {violation.invariant}: {violation.detail}")
     print(f"{len(found)} violations")

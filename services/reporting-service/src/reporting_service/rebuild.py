@@ -12,7 +12,7 @@ from dtps_kit.events import InvalidEvent, validate
 from dtps_kit.ids import new_id
 from sqlalchemy import text
 
-from reporting_service.projections import HANDLERS, SUBSCRIPTION, TABLES
+from reporting_service.projections import HANDLERS, SUBSCRIPTION, TABLES, VERSIONED
 
 log = logging.getLogger(__name__)
 # The schema is made by the migration, because the service itself may not create one
@@ -45,7 +45,7 @@ async def switch(database: Database) -> dict[str, int]:
         for table, keys in TABLES.items():
             await connection.execute(text(f"LOCK TABLE public.{table} IN SHARE ROW EXCLUSIVE MODE"))
             same_key = " AND ".join(f"l.{key} = s.{key}" for key in keys)
-            newer = "l.version > s.version" if table != "dim_accounts" else "false"
+            newer = "l.version > s.version" if table in VERSIONED else "false"
             found = await fetch_one(
                 connection,
                 f"""SELECT count(*) AS changed FROM {SHADOW}.{table} s LEFT JOIN public.{table} l ON {same_key}
@@ -60,6 +60,11 @@ async def switch(database: Database) -> dict[str, int]:
                 connection,
                 f"INSERT INTO public.{table} SELECT * FROM {SHADOW}.{table} ON CONFLICT DO NOTHING",  # noqa: S608
             )
+        await execute(
+            connection,
+            f"""INSERT INTO public.rollup_dirty (bucket)
+                SELECT DISTINCT date_trunc('minute', created_at) FROM {SHADOW}.fact_transactions""",  # noqa: S608
+        )
     await start(database)
     return different
 
