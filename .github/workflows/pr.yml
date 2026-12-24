@@ -89,6 +89,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with: { persist-credentials: false }
       - run: docker compose run --rm --build ml
+      - run: docker compose run --rm -e PYTHONPATH=/workspace/tools/simulator ml pytest -p no:cacheprovider -q tools/simulator/tests
 
   secrets:
     runs-on: ubuntu-24.04
