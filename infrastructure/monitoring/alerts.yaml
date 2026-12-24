@@ -66,6 +66,10 @@ groups:
         for: 30s
         labels: { severity: warning, runbook: RB-04 }
         annotations: { summary: "Events of {{ $labels.instance }} are not sent" }
+      - alert: OutboxParked
+        expr: max by (instance) (outbox_parked) > 0
+        labels: { severity: critical, runbook: RB-04 }
+        annotations: { summary: "Kafka refuses an event of {{ $labels.instance }} for good" }
       - alert: ConsumerLagHigh
         # Waiting events divided by the speed of the last 5 minutes. Without any speed, every waiting event counts
         expr: |

@@ -17,7 +17,7 @@ from dtps_kit.failpoints import failpoint
 from dtps_kit.idempotency import claim, fingerprint, replay, save_response
 from dtps_kit.ids import encode, new_id
 from dtps_kit.money import Money
-from prometheus_client import Gauge
+from prometheus_client import Counter, Gauge
 from sqlalchemy import Row
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncConnection
@@ -36,6 +36,7 @@ from transaction_service.domain import (
 from transaction_service.saga import Clients, NotNow
 from transaction_service.store import PRODUCER, LostRace, change_status, create, release_limits
 
+SHED = Counter("load_shed_total", "New transactions refused because too many are unfinished")
 OLDEST = Gauge("saga_oldest_open_seconds", "Longest time without progress of a workflow that waits for nobody")
 
 _APPROVAL = """SELECT id, kind, payload, reason, requested_by, decided_by, decision_note, transaction_id, expires_at,
@@ -147,6 +148,7 @@ class Transactions:
                 )
                 self._open = row.one().n
         if self._open >= self._max_open:
+            SHED.inc()
             raise unavailable("The system is busy. Try again in a moment")
 
     async def _ask_owner(self, account: UUID) -> UUID | None:

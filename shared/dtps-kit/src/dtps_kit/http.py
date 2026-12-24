@@ -7,6 +7,7 @@ from collections import deque
 from typing import Any
 
 import httpx
+from prometheus_client import Gauge
 
 from dtps_kit.context import correlation_id, forbid_open_transaction
 from dtps_kit.settings import Settings
@@ -24,19 +25,28 @@ class Refused(Exception):
         self.status, self.code = status, code
 
 
+OPEN = Gauge("circuit_breaker_open", "1 while calls to this service are not tried", ["service"])
+
+
 class CircuitBreaker:
-    def __init__(self, window: float = 10, minimum: int = 20, cooldown: float = 15) -> None:
+    def __init__(self, window: float = 10, minimum: int = 20, cooldown: float = 15, name: str = "") -> None:
+        self._open = OPEN.labels(name)
         self._window, self._minimum, self._cooldown = window, minimum, cooldown
         self._calls: deque[tuple[float, bool]] = deque()
         self._opened_at: float | None = None
-        self._trials = 0
+        self._trials, self._tried_at = 0, 0.0
 
     def allow(self) -> bool:
         if self._opened_at is None:
             return True
-        if time.monotonic() - self._opened_at < self._cooldown or self._trials >= 3:
+        now = time.monotonic()
+        if now - self._opened_at < self._cooldown:
             return False
-        self._trials += 1
+        if self._trials >= 3:
+            if now - self._tried_at < self._cooldown:
+                return False
+            self._trials = 0  # all three were cancelled, and a cancelled call reports nothing
+        self._trials, self._tried_at = self._trials + 1, now
         return True
 
     def record(self, ok: bool) -> None:
@@ -44,6 +54,7 @@ class CircuitBreaker:
         if self._opened_at is not None:
             # One failed trial opens it again, one success closes it
             self._opened_at, self._trials = (None if ok else now), 0
+            self._open.set(not ok)
             self._calls.clear()
             return
         self._calls.append((now, ok))
@@ -52,6 +63,7 @@ class CircuitBreaker:
         failures = sum(not good for _, good in self._calls)
         if len(self._calls) >= self._minimum and failures * 2 >= len(self._calls):
             self._opened_at, self._trials = now, 0
+            self._open.set(1)
 
 
 class ServiceTokens:
@@ -93,7 +105,7 @@ class ServiceClient:
 
     def __init__(self, audience: str, base_url: str, tokens: ServiceTokens, http: httpx.AsyncClient) -> None:
         self._audience, self._base, self._tokens, self._http = audience, base_url.rstrip("/"), tokens, http
-        self._breaker = CircuitBreaker()
+        self._breaker = CircuitBreaker(name=audience)
 
     async def call(
         self, method: str, path: str, scope: str, json: Any = None, within: float = 2, attempts: int = 2

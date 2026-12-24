@@ -8,9 +8,12 @@ from typing import Any
 import pytest
 from dtps_kit import events, logs
 from dtps_kit.context import NetworkCallInTransaction, forbid_open_transaction, in_transaction
+from dtps_kit.db import Database, count_error
 from dtps_kit.events import Event, InvalidEvent, topic_for, validate
 from dtps_kit.ids import decode, encode, new_id
 from dtps_kit.logs import JsonFormatter
+from prometheus_client import REGISTRY
+from sqlalchemy.exc import DBAPIError
 
 
 def opened(**changes: object) -> Event:
@@ -102,3 +105,24 @@ def test_collected_logs_are_the_allowed_lines_and_never_their_own_errors() -> No
     assert line["severity_text"] == "WARNING"
     assert json.loads(line["body"])["step"] == "RISK"
     assert "password" not in line["body"]
+
+
+async def test_a_lost_database_is_counted_and_refused_data_is_not() -> None:
+    def count(kind: str) -> float:
+        return REGISTRY.get_sample_value("db_errors_total", {"kind": kind}) or 0
+
+    before = count("connection")
+    away = Database("postgresql+psycopg://nobody@127.0.0.1:1/nothing")
+    with pytest.raises(DBAPIError):
+        async with away.transaction():
+            pytest.fail("there is no database")
+    await away.close()
+    assert count("connection") == before + 1
+
+    kinds = ("connection", "timeout", "lost_race", "no_free_connection")
+    for state, kind in {"57P01": "connection", "57014": "timeout", "40P01": "lost_race", "23505": None}.items():
+        earlier = {k: count(k) for k in kinds}
+        original = Exception()
+        original.sqlstate = state  # type: ignore[attr-defined]
+        count_error(DBAPIError("", None, original))
+        assert {k: count(k) - earlier[k] for k in kinds} == {k: float(k == kind) for k in kinds}, state

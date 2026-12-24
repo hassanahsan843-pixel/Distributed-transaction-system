@@ -1987,17 +1987,20 @@ Labels never include user, account or transaction IDs, because each value would 
 
 | Area | Metrics |
 |---|---|
-| HTTP | `http_requests_total`, `http_request_duration_seconds` by service, route, status |
-| Transactions | `transactions_total` by type, status, reason; `transaction_completion_seconds`; `transactions_open` by status |
-| Ledger | `ledger_postings_total`, `ledger_command_replayed_total`, `ledger_lock_wait_seconds`, `ledger_insufficient_funds_total` |
-| Saga | `saga_step_duration_seconds`, `saga_retries_total`, `saga_recovered_total`, `saga_compensations_total`, `saga_oldest_open_seconds` |
-| Messaging | `outbox_pending`, `outbox_oldest_seconds`, `consumer_lag`, `inbox_duplicates_total`, `dlq_messages_total` |
-| Database | `db_pool_in_use`, `db_query_duration_seconds`, `db_errors_total` |
-| Resilience | `circuit_breaker_state`, `risk_fallback_total`, `load_shed_total` |
-| Risk | `risk_decisions_total`, `risk_score`, `model_inference_seconds`, `feature_psi` |
-| Reconciliation | `reconciliation_last_success_timestamp`, `reconciliation_discrepancies_open` |
-| Notification | `notification_failures_total`, `notifications_pending` |
-| Reporting | `projection_freshness_seconds` |
+| HTTP | `http_requests_total` by route, method, status; `http_request_duration_seconds` by route, method |
+| Transactions | `transaction_status_total` by type, status, reason; `transaction_completion_seconds` by type; `load_shed_total` |
+| Ledger | `ledger_commands_total` by command, result (posted, or refused for missing money, …); `ledger_command_replayed_total` |
+| Saga | `saga_steps_total` and `saga_step_seconds` by step; `saga_active`; `saga_recovered_total`; `saga_oldest_open_seconds`; `saga_already_captured_total` |
+| Messaging | `outbox_pending`, `outbox_oldest_seconds`, `outbox_parked`, `outbox_published_total`; `events_processed_total`, `events_retried_later_total`, `consumer_lag`, `inbox_duplicates_total`, `dlq_messages_total` by consumer |
+| Database | `db_connections_used`, `db_connections_limit`; `db_errors_total` by kind |
+| Resilience | `circuit_breaker_open` by service, `risk_fallback_total` by decision |
+| Risk | `risk_decisions_total`, `risk_rules_fired_total`, `risk_review_decisions_total`, `risk_model_failures_total`, `model_inference_seconds`, `feature_psi` |
+| Reconciliation | `reconciliation_last_success_timestamp`, `reconciliation_discrepancies_open`, `reconciliation_run_seconds` |
+| Notification | `notifications_sent_total`, `notification_failures_total` |
+| Reporting | `analytics_quality_problems`, `reports_total` |
+| Jobs and backup | `job_runs_total`; `backup_last_success_timestamp`, `backup_wal_last_upload_timestamp`, `backup_wal_waiting` |
+
+How long a question to the database takes is not measured. `db_errors_total` shows lost races and time limits, and RB-07 shows how to find slow questions. A test compares this table with the code.
 
 ### 15.2 Logs
 JSON to standard output: `timestamp`, `level`, `service`, `version`, `event`, `correlation_id`, `trace_id`, `transaction_id`, `duration_ms`, `error_type`. One line for each important step: request received, validation result, workflow status, posting result, event published, event consumed, error.
@@ -2027,10 +2030,12 @@ Error budget for 99.9% over 30 days: 0.1% of requests, equal to about 43 minutes
 | `LatencyHigh` | p95 over 300 ms for 5 min | Warning | RB-03 |
 | `ServiceDown` | No healthy instance for 1 min | Critical | RB-03 |
 | `OutboxBacklog` | Oldest pending over 60 s | Warning | RB-04 |
+| `OutboxParked` | Kafka refuses an event for good | Critical | RB-04 |
 | `ConsumerLagHigh` | Estimated delay over 60 s for 3 min | Warning | RB-04 |
 | `DlqNotEmpty` | New DLQ message | Warning; critical for Ledger and Audit | RB-05 |
 | `DbPoolSaturated` | Over 90% in use for 2 min | Warning | RB-07 |
 | `RiskFallbackActive` | Any fallback for 2 min | Warning | RB-08 |
+| `RiskModelFails` | The active model gives no scores for 2 min | Warning | RB-08 |
 | `TransactionFailureRateHigh` | `FAILED` over 1% for 5 min | Critical | RB-02 |
 | `RiskScoreDrift` | PSI over 0.25 | Warning | RB-08 |
 | `ReconciliationStale` | No successful run for 15 min | Critical | RB-01 |

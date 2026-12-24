@@ -190,6 +190,20 @@ tests:
       - eval_time: 4m
         alertname: OutboxBacklog
         exp_alerts: [{ exp_labels: { severity: "warning", runbook: "RB-04", instance: "x:8000" }, exp_annotations: { summary: "Events of x:8000 are not sent" } }]
+  - name: OutboxParked stays quiet
+    interval: 15s
+    input_series:
+      - { series: 'outbox_parked{instance="x:8000",job="dtps"}', values: '0x40' }
+    alert_rule_test:
+      - { eval_time: 5m, alertname: OutboxParked, exp_alerts: [] }
+  - name: OutboxParked fires
+    interval: 15s
+    input_series:
+      - { series: 'outbox_parked{instance="x:8000",job="dtps"}', values: '0 0 1x40' }
+    alert_rule_test:
+      - eval_time: 5m
+        alertname: OutboxParked
+        exp_alerts: [{ exp_labels: { severity: "critical", runbook: "RB-04", instance: "x:8000" }, exp_annotations: { summary: "Kafka refuses an event of x:8000 for good" } }]
   - name: ConsumerLagHigh stays quiet
     interval: 15s
     input_series:

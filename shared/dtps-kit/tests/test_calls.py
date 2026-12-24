@@ -15,6 +15,7 @@ from dtps_kit.errors import ApiError
 from dtps_kit.http import CircuitBreaker, Refused, ServiceClient, ServiceTokens, UnknownOutcome
 from dtps_kit.ratelimit import RateLimiter
 from dtps_kit.settings import Settings
+from prometheus_client import REGISTRY
 from redis.asyncio import Redis
 
 type Answer = Callable[[httpx.Request], httpx.Response]
@@ -83,6 +84,23 @@ def test_circuit_breaker_opens_tries_and_closes(monkeypatch: pytest.MonkeyPatch)
     assert breaker.allow()
     breaker.record(True)
     assert all(breaker.allow() for _ in range(10))
+
+
+def test_trials_that_never_end_do_not_keep_the_circuit_open(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A cancelled call reports nothing. Three of them once kept a circuit open until the next restart."""
+    now = [100.0]
+    monkeypatch.setattr("dtps_kit.http.time.monotonic", lambda: now[0])
+    breaker = CircuitBreaker(window=10, minimum=1, cooldown=15, name="test")
+    breaker.record(False)
+    assert REGISTRY.get_sample_value("circuit_breaker_open", {"service": "test"}) == 1
+    now[0] += 15
+    assert [breaker.allow() for _ in range(4)] == [True, True, True, False]
+    now[0] += 14
+    assert not breaker.allow()
+    now[0] += 1
+    assert breaker.allow(), "nobody reported a result, so it tries again"
+    breaker.record(True)
+    assert REGISTRY.get_sample_value("circuit_breaker_open", {"service": "test"}) == 0
 
 
 @pytest.fixture

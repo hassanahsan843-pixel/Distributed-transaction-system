@@ -20,6 +20,9 @@ case ${1:-e2e} in
     copy_source "$name"
     docker network connect dtps_edge "$name"
     docker start -a "$name"
+    # The tool of the runbooks reads, and never writes
+    scripts/look.sh ledger "SELECT count(*) AS journals FROM journal_transactions"
+    if scripts/look.sh ledger "CREATE TABLE never (id int)" 2>/dev/null; then echo "look.sh has changed a database"; exit 1; fi
     ;;
   recovery)
     # Kills parts of the system while tests use it. Needs a stack that nobody else uses

@@ -20,7 +20,7 @@ def exported() -> set[str]:
             names |= {f"{name}_bucket", f"{name}_sum", f"{name}_count"} if kind == "Histogram" else {name}
     # The backup writes its few numbers by itself
     backup = (ROOT / "infrastructure/backup").glob("*.py")
-    return names | {n for p in backup for n in re.findall(r'"(backup_\w+)"', p.read_text("utf-8"))}
+    return names | {n for p in backup for n in re.findall(r'"(backup_\w+_(?:timestamp|waiting))"', p.read_text("utf-8"))}
 
 
 @pytest.mark.parametrize("path", BOARDS, ids=lambda p: p.stem)
@@ -34,6 +34,14 @@ def test_panels_ask_for_metrics_that_exist(path: Path) -> None:
             asked = set(re.findall(r"[a-z_]{2,}", plain)) - WORDS
             assert asked <= known, f"{panel['title']}: {asked - known}"
             assert asked or "up{" in target["expr"], panel["title"]
+
+
+def test_the_design_lists_exactly_the_metrics_that_exist() -> None:
+    design = (ROOT / "docs/implementation/TECHNICAL-BLUEPRINT.md").read_text("utf-8")
+    table = design.split("### 15.1 Metrics")[1].split("### 15.2")[0]
+    listed = set(re.findall(r"`([a-z_]+)`", table.split("|---|---|")[1].split("\n\n")[0]))
+    exist = {re.sub(r"_(bucket|sum|count)$", "", n) for n in exported()}
+    assert listed == exist
 
 
 def test_there_are_dashboards() -> None:

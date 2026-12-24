@@ -2,10 +2,13 @@
 
 Money is safe in all these cases. Without the Risk Service, small transfers pass and larger ones wait for a person (FR-08.6). Without a model, the rules decide alone.
 
+**Alerts:** `RiskFallbackActive`, `RiskModelFails`, `RiskScoreDrift`
+
 ## Signs
 
 | Sign | Meaning |
 |---|---|
+| `risk_fallback_total` rises | The Risk Service does not answer. `docker compose ps risk`, then its log, then `docker compose restart risk` |
 | `risk_model_failures_total` rises | The model gives no score. The rules decide alone |
 | `risk_review_decisions_total{decision="APPROVE", by="model"}` is much larger than `REJECT` | The model stops too many honest people |
 | `feature_psi` above 0.25 for a number | Transfers differ from those of the training. The scores mean less than they did |

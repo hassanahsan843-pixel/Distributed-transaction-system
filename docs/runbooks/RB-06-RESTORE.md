@@ -1,5 +1,7 @@
 # RB-06: Restore the databases to a point in time
 
+**Alert:** `BackupStale`. Nothing is lost yet: go to [the backup is too old](#the-backup-is-too-old)
+
 **Targets:** at most 5 minutes of data lost (RPO), open again within 30 minutes (RTO).
 
 ## Symptoms
@@ -64,3 +66,12 @@ The script does the following, and stops at the first step that fails:
 
 - Backups are in the storage of the same computer. That protects against a lost database, not against a lost computer. A real deployment needs a copy in another place.
 - Secrets are not in the backup. Without the volume `dtps_secrets`, the restored databases cannot be opened by the services.
+
+## The backup is too old
+
+Every hour in this state is an hour of transfers that a restore could not bring back.
+
+1. `docker compose logs --tail 50 backup`: why does it fail? Usually the storage does not answer or is full.
+2. `docker compose ps storage backup`, and restart what is not healthy. The segments wait in the volume `wal` until they are copied.
+3. `docker compose run --rm --no-deps backup list` shows a new base backup or segment after about a minute.
+4. `scripts/restore.sh check` proves that it can be used.
