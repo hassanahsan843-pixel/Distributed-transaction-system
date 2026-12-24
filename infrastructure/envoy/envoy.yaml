@@ -140,6 +140,8 @@ static_resources:
                         - { match: { path_separated_prefix: /internal }, direct_response: { status: 404 } }
                         - { match: { path_separated_prefix: /.well-known }, direct_response: { status: 404 } }
                         - { match: { path_separated_prefix: /dtps-reports }, direct_response: { status: 404 } }
+                        - { match: { path_separated_prefix: /metrics }, direct_response: { status: 404 } }
+                        - { match: { path_separated_prefix: /health }, direct_response: { status: 404 } }
                         # The web applications: localhost, admin.localhost and operations.localhost. The web server looks at the name
                         - match: { prefix: /, headers: [{ name: ":method", string_match: { safe_regex: { regex: "GET|HEAD" } } }] }
                           route: { cluster: web, timeout: 15s }

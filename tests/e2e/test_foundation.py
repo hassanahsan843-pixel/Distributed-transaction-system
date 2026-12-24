@@ -110,10 +110,13 @@ async def test_gateway_hides_everything_internal(ana: Person, http: httpx.AsyncC
         "/health/ready",
         "/.well-known/jwks.json",
         "/api/v1/unknown",
-        "/",
     ]
     answers = {path: await asyncio.to_thread(raw, path, token) for path in hidden}
     assert all(status in {400, 404} for status in answers.values()), answers
+    # Every other path is a page of the web application, which holds no data
+    pages = [await http.get(path) for path in ("/", "/healthz", "/no-such-page")]
+    assert [page.status_code for page in pages] == [200, 200, 200]
+    assert all("<div id=" in page.text for page in (pages[0], pages[2]))
 
     missing = await http.get("/api/v1/accounts")
     assert (missing.status_code, missing.json()["code"]) == (401, "UNAUTHORIZED")

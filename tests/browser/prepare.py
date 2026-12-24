@@ -4,25 +4,30 @@ import asyncio
 import json
 
 import httpx
-from e2e.client import GATEWAY, administrator, customer, employee, funded_account, reset_limits
+from e2e.client import GATEWAY, Person, administrator, customer, employee, funded_account, reset_limits
+
+ROLES = {
+    "admin": "ADMIN",
+    "admin2": "ADMIN",
+    "finance": "FINANCE",
+    "finance2": "FINANCE",
+    "risk": "RISK",
+    "auditor": "AUDITOR",
+    "operator": "OPERATOR",
+    "ana": None,
+    "ben": None,
+}
 
 
 async def main() -> None:
-    await reset_limits()
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=20) as http:
+        await reset_limits()
         admin = await administrator(http)
-        finance = await employee(http, admin, "FINANCE")
-        people = {
-            "admin": await employee(http, admin, "ADMIN"),
-            "admin2": await employee(http, admin, "ADMIN"),
-            "finance": finance,
-            "finance2": await employee(http, admin, "FINANCE"),
-            "risk": await employee(http, admin, "RISK"),
-            "auditor": await employee(http, admin, "AUDITOR"),
-            "operator": await employee(http, admin, "OPERATOR"),
-            "ana": await customer(http, admin),
-            "ben": await customer(http, admin),
-        }
+        people: dict[str, Person] = {}
+        for name, role in ROLES.items():
+            await reset_limits()  # one address may register only a few people per hour
+            people[name] = await (employee(http, admin, role) if role else customer(http, admin))
+        finance = people["finance"]
         accounts = {
             "ana": await funded_account(people["ana"], finance, "9000.00"),
             "ben": await funded_account(people["ben"], finance, "10.00"),
