@@ -1,0 +1,37 @@
+# Task 8.3: every fault scenario of the SRS while people send money. Each one has a machine of its own
+name: Chaos
+
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 2 * * 6" }]
+  push:
+    branches: ["chaos/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: chaos-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  fault:
+    name: ${{ matrix.fault }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        fault: [FS-01, FS-02, FS-03, FS-04, FS-05, FS-06, FS-07, FS-08, FS-10]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
+      - run: scripts/simulate.sh seed 400
+      - run: scripts/chaos.sh "$FAULT"
+        env: { FAULT: "${{ matrix.fault }}" }
+      - if: failure()
+        run: |
+          docker compose --profile core ps
+          docker compose --profile core logs --no-color --tail 2000 | grep -E '"level": "(WARNING|ERROR|CRITICAL)"' | cut -c1-500 | tail -80
