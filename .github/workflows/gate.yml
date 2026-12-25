@@ -32,5 +32,8 @@ jobs:
       - run: scripts/simulate.sh load mixed "$SCALE" 1
       - run: docker stats --no-stream && docker system df -v | grep dtps_
         if: always()
+      - name: Warnings and errors in the logs
+        if: always()
+        run: scripts/logs.sh strict
       - if: failure()
         run: docker compose --profile core logs --tail 300

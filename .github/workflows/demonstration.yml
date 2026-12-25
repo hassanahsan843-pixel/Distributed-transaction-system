@@ -47,6 +47,9 @@ jobs:
         run: scripts/chaos.sh FS-04
       - name: Point 15
         run: scripts/chaos.sh FS-01
+      - name: Warnings and errors in the logs
+        if: always()
+        run: scripts/logs.sh
       - if: failure()
         run: |
           docker compose --profile core --profile obs ps -a

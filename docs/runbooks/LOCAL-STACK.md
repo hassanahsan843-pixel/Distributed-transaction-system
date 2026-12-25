@@ -59,6 +59,7 @@ Alerts work without the profile `obs`. They arrive as emails to `operators@dtps.
 |---|---|
 | `scripts/check.sh` | Service, security, kit and specification tests, in parallel, on their own PostgreSQL, Kafka and Redis |
 | `apps/run.sh check` | Types, unit and page tests, and build of the web applications. `apps/run.sh install` once before |
+| `scripts/logs.sh` | Counts all warnings and errors of the stack with their reasons, and containers that were started again. With `strict`, an unexpected error is a failure |
 | `scripts/browser.sh` | The web applications in a real browser, with accessibility checks |
 | `scripts/swap.sh` | Two services restart with exchanged addresses. The wrong service must not answer |
 | `scripts/e2e.sh e2e` | Use cases through the gateway of the running stack |

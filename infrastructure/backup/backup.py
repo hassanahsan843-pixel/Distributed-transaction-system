@@ -10,6 +10,7 @@ SYSTEM is the identifier of the PostgreSQL cluster, so copies of different clust
 """
 
 import argparse
+import contextlib
 import gzip
 import http.server
 import json
@@ -259,7 +260,10 @@ def main() -> None:
     restoring.add_argument("target", type=Path)
     given = parser.parse_args()
     if given.command == "run":
-        run()
+        # Docker and Kubernetes stop it this way. A crash message would look like a problem with the backups
+        with contextlib.suppress(KeyboardInterrupt):
+            run()
+        say("stopped")
     elif given.command == "base":
         make_base(client(), system()[0])
     elif given.command == "list":

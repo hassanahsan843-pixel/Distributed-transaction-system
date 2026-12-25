@@ -107,6 +107,9 @@ jobs:
         if: always()
         run: |
           docker compose exec -T reporting python -c "import json, urllib.request as r; [print(m['Created'], m['Subject']) for m in json.load(r.urlopen('http://mail:8025/api/v1/search?query=to:operators@dtps.local&limit=200'))['messages']]"
+      - name: Warnings and errors in the logs
+        if: always()
+        run: scripts/logs.sh
       - name: The most expensive statements
         if: always()
         run: cat /tmp/statements.txt

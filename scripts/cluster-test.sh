@@ -146,6 +146,9 @@ if [ "$what" = scale ]; then
   for _ in $(seq 36); do now=$(k get deployment transaction -o jsonpath='{.spec.replicas}'); [ "$now" -gt 2 ] || break; sleep 10; done
   say "$now copies when the work is done"; [ "$now" -le 2 ] || { ok=0; echo "the copies stay"; }
 fi
+echo "warnings and errors of the pods that still exist:"
+k logs -l dtps/service --tail=-1 --max-log-requests=80 2>/dev/null |
+  sed -nE 's/.*"level": "(WARNING|ERROR|CRITICAL)".*"service": "([^"]+)".*"event": "([^"]*)".*/\1 \2: \3/p' | sort | uniq -c | sort -rn | head -20 || true
 # A server that the kernel ends comes back by itself, and nobody would hear of it
 ended_by_kernel=$(scripts/cluster.sh kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].lastState.terminated.reason}{"\n"}{end}' | grep OOMKilled || true)
 [ -z "$ended_by_kernel" ] || { ok=0; echo "WITHOUT ENOUGH MEMORY: $ended_by_kernel"; }
