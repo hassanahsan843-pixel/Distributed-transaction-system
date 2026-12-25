@@ -1597,7 +1597,7 @@ Every route declares a permission. A test lists all routes and fails if one has 
 Content Security Policy without inline scripts, HSTS, `X-Content-Type-Options`, `frame-ancestors 'none'`. Access token in memory only. The refresh cookie is `HttpOnly`, `Secure`, `SameSite=Strict`, with path `/api/v1/auth`; those endpoints also check `Origin`. CORS allows only listed origins.
 
 ### 7.4 Rate limiting
-Envoy applies an IP limit. Services apply a per-user token bucket in Redis through an atomic script. If Redis is down, each replica uses an in-memory bucket with a lower limit.
+Envoy applies an IP limit: a burst of 200 requests, then 100 per second. Each Envoy counts for itself, so two of them allow twice as much in total. Services apply a per-user token bucket in Redis through an atomic script. If Redis is down, each replica uses an in-memory bucket with a lower limit.
 
 ### 7.5 OWASP API risks
 

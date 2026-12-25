@@ -23,8 +23,8 @@ jobs:
       - id: choose
         run: |
           chosen=()
-          for t in e2e release rollback scale pods broker; do case $GITHUB_REF_NAME in cluster/*$t*) chosen+=("$t") ;; esac; done
-          [ ${#chosen[@]} -gt 0 ] || chosen=(e2e release rollback scale pods broker)
+          for t in e2e release rollback scale pods broker strict; do case $GITHUB_REF_NAME in cluster/*$t*) chosen+=("$t") ;; esac; done
+          [ ${#chosen[@]} -gt 0 ] || chosen=(e2e release rollback scale pods broker strict)
           echo "tests=$(printf '"%s",' "${chosen[@]}" | sed 's/^/[/; s/,$/]/')" >> "$GITHUB_OUTPUT"
 
   cluster:
@@ -43,8 +43,8 @@ jobs:
       - run: scripts/cluster-tools.sh
       - run: docker compose --profile core build
       - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
-      - run: scripts/cluster.sh up staging
-        env: { VALUES: tests/performance/cluster.yaml }
+      - run: scripts/cluster.sh up "$KIND"
+        env: { VALUES: "${{ matrix.test != 'strict' && 'tests/performance/cluster.yaml' || '' }}", KIND: "${{ matrix.test != 'strict' && 'staging' || 'production-like' }}" }
       - run: scripts/cluster-test.sh "$TEST"
       - if: failure()
         run: |

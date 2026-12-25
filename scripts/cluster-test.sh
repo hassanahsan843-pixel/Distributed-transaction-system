@@ -6,6 +6,7 @@
 #   scripts/cluster-test.sh scale      more people come, and Kubernetes starts more copies
 #   scripts/cluster-test.sh pods       pods are ended one after another, some without a warning (FS-09)
 #   scripts/cluster-test.sh broker     each of the three Kafka servers dies once
+#   scripts/cluster-test.sh strict     what production-like must refuse. Needs scripts/cluster.sh up production-like
 set -euo pipefail
 cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
@@ -15,6 +16,33 @@ services=(identity account ledger transaction notification reporting risk reconc
 k() { scripts/cluster.sh kubectl -n dtps-app "$@"; }
 inside() { k exec tester -c tester -- sh -c "cd /source && $1"; }
 say() { echo "[$(date -u +%T)] $*"; }
+
+if [ "$what" = strict ]; then
+  bad() { echo "$*"; echo "strict NOT PASSED"; exit 1; }
+  ! scripts/cluster.sh tester || bad "the test pod may enter"
+  for s in identity account ledger transaction notification reporting risk reconciliation; do
+    [ "$(k get deployment "$s" -o jsonpath='{.status.readyReplicas}')" -ge 2 ] || bad "$s has only one copy"
+  done; say "two or more copies of each API"
+  pod() { # name, security context, command
+    printf '{"apiVersion":"v1","kind":"Pod","metadata":{"name":"%s"},"spec":{"restartPolicy":"Never","automountServiceAccountToken":false,"containers":[{"name":"c","image":"dtps-identity:local","command":["python","-c","%s"],"securityContext":%s}]}}' "$1" "$3" "$2"
+  }
+  why=$(pod root '{"privileged":true}' pass | k apply -f - 2>&1) && bad "a privileged pod may run"
+  grep -q "violates PodSecurity" <<<"$why" || bad "refused for another reason: $why"
+  say "a privileged pod is refused"
+  try="import socket; socket.create_connection((\\\"postgres.dtps-data.svc.cluster.local\\\", 5432), 8)"
+  pod stranger '{"allowPrivilegeEscalation":false,"runAsNonRoot":true,"runAsUser":10001,"capabilities":{"drop":["ALL"]},"seccompProfile":{"type":"RuntimeDefault"}}' "$try" | k apply -f - >/dev/null
+  k wait --for=jsonpath='{.status.phase}'=Failed pod/stranger --timeout=90s >/dev/null || bad "a pod without a role reached the database"
+  k logs stranger | grep -Ei "timed out|Timeout|resolution|refused" | tail -1 || bad "it failed for another reason: $(k logs stranger | tail -3)"
+  k delete pod stranger --wait=false >/dev/null; say "a pod without a role cannot reach the database"
+  k set env deployment/ledger DTPS_FAILPOINT=anything >/dev/null
+  ! k rollout status deployment/ledger --timeout=60s >/dev/null 2>&1 || bad "a service starts with a fault switched on"
+  newest=$(k get pods -l app=ledger --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}')
+  { k logs "$newest" --tail 60 2>&1; k logs "$newest" --previous --tail 60 2>&1 || true; } | grep -m1 "failpoints are not allowed" || bad "it did not start for another reason"
+  scripts/cluster.sh smoke || bad "people noticed the bad pod"
+  k rollout undo deployment/ledger >/dev/null; k rollout status deployment/ledger --timeout=180s >/dev/null
+  say "a service with a fault switched on does not start, and nobody notices"
+  echo "strict PASSED"; exit
+fi
 scripts/cluster.sh tester; say "the tester is inside"
 
 if [ "$what" = e2e ]; then
