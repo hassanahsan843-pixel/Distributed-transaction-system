@@ -251,7 +251,14 @@ async def test_limits_need_a_second_person(accounts: Running) -> None:
     assert (await decide(second["id"], "approve", checker)).json()["code"] == "INVALID_STATUS"
     listed = await accounts.http.get("/api/v1/limit-approvals", params={"status": "EXPIRED"}, headers=checker)
     assert [a["id"] for a in listed.json()["items"]] == [second["id"]]
-    assert (await ask("90000.00", "90000.00")).status_code == 202, "an expired request does not block"
+    third = await ask("90000.00", "90000.00")
+    assert third.status_code == 202, "an expired request does not block"
+    assert (await decide(third.json()["id"], "reject", maker)).status_code == 403
+    refused = await decide(third.json()["id"], "reject", checker)
+    assert (refused.status_code, refused.json()["status"]) == (200, "REJECTED")
+    assert (await decide(third.json()["id"], "approve", checker)).json()["code"] == "INVALID_STATUS"
+    now = (await accounts.http.get(f"/api/v1/accounts/{account['id']}", headers=headers)).json()
+    assert (now["per_transfer_limit"], now["daily_limit"]) == ("20000.00", "50000.00"), "nothing changed"
 
 
 async def test_validation_endpoint(accounts: Running) -> None:

@@ -188,6 +188,38 @@ async def test_password_reset_ends_all_sessions(identity: Running) -> None:
     assert (await login(identity, password=NEW_PASSWORD)).status_code == 200
 
 
+async def test_another_confirmation_mail(identity: Running) -> None:
+    await register(identity)
+    before = len(await identity.events("user.action_token_requested"))
+
+    async def resend(email: str) -> tuple[int, bytes]:
+        response = await identity.http.post("/api/v1/auth/resend-verification", json={"email": email})
+        return response.status_code, response.content
+
+    assert await resend("nobody@example.com") == await resend("ana@example.com") == (202, b"")
+    asked = (await identity.events("user.action_token_requested"))[before:]
+    assert [e["data"]["purpose"] for e in asked] == ["VERIFY_EMAIL"], "only for the person who exists"
+
+
+async def test_change_of_name(identity: Running) -> None:
+    user = await verified(identity)
+    mine = bearer((await login(identity)).json()["access_token"])
+    old = (await identity.http.get("/api/v1/users/me", headers=mine)).headers["etag"]
+
+    async def rename(name: str) -> Any:
+        return await identity.http.patch("/api/v1/users/me", json={"full_name": name}, headers=mine | {"If-Match": old})
+
+    changed = await rename("Ana Silva")
+    assert (changed.status_code, changed.json()["full_name"]) == (200, "Ana Silva")
+    assert changed.headers["etag"] != old
+    assert (await rename("Ana Costa")).json()["code"] == "STALE_VERSION"
+    (event,) = await identity.events("user.profile_changed")
+    assert (event["data"]["user_id"], event["data"]["masked_name"]) == (encode("usr", user), "A*** S***")
+    records = [e["data"] for e in await identity.events("audit.recorded") if e["data"]["action"] == "user.rename"]
+    assert [r["actor_id"] for r in records] == [encode("usr", user)]
+    assert "Silva" not in str(records)
+
+
 async def test_suspension_works_at_once(identity: Running) -> None:
     user = await verified(identity)
     session = await login(identity)

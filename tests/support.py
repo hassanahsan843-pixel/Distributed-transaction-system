@@ -108,6 +108,7 @@ NOT_RECORDED = {
     "POST /api/v1/notifications/{notification_id}/read": "only how somebody sees their own messages",
     "PUT /api/v1/notification-preferences": "only how somebody sees their own messages",
 }
+offered: set[str] = set()
 succeeded: dict[str, bool] = {}  # route -> whether one of its requests wrote an audit record
 _records: ContextVar[list[str] | None] = ContextVar("records", default=None)
 _record = audit.record
@@ -173,6 +174,9 @@ async def running(
         if short != "identity":
             resources.extra["keys"] = keys()
         app = service.app(resources)
+        for path, methods in app.openapi()["paths"].items():
+            if path.startswith("/api/"):
+                offered.update(f"{m.upper()} {path}" for m in methods if m in {"post", "put", "patch", "delete"})
         # Defects surface as 500 responses, as they do in production
         own = httpx.ASGITransport(watched(app), raise_app_exceptions=False)
         # Each test has its own address, because limits count by address
