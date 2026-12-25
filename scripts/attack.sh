@@ -6,7 +6,7 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 ZAP=ghcr.io/zaproxy/zaproxy:stable@sha256:d0fa70b1d435b883ed66ab97f8b50a5406dc75e9fbaeef80a8884293c8f9437c
 services=(identity account ledger transaction notification reporting risk reconciliation)
-folder=$PWD/reports; mkdir -p "$folder/api"; cp shared/api-contracts/*.yaml "$folder/api"; chmod -R 777 "$folder"
+folder=$PWD/reports; mkdir -p "$folder/api"; chmod -R 777 "$folder"
 
 sed 's/max_tokens: 200, tokens_per_fill: 100,/max_tokens: 100000, tokens_per_fill: 100000,/; s/max_tokens: 2000, tokens_per_fill: 2000,/max_tokens: 100000, tokens_per_fill: 100000,/' \
   infrastructure/envoy/envoy.yaml > infrastructure/envoy/attack.yaml

@@ -36,12 +36,23 @@ def main(folder: Path, accepted_file: Path) -> None:
             found[status] += int(float(value))
         return found
 
+    def succeeded(name: str) -> Counter[str]:
+        found: Counter[str] = Counter()
+        for labels, value in re.findall(r"http_requests_total\{(.*?)\} ([\d.e+]+)", (folder / name).read_text("utf-8")):
+            if 'status="2' in labels and "/api/" in labels:
+                found[re.sub(r',?status="\d+"', "", labels)] += int(float(value))
+        return found
+
     given = answers("after.txt") - answers("before.txt")
     total = sum(given.values())
     print("answers during the scan:", dict(sorted(given.items())))
     stopped = given["401"] + given["429"]
     if total < 5000 or stopped * 2 > total:
         sys.exit(f"the scan proves nothing: {total} requests, and {stopped} of them were stopped at the door")
+    routes = succeeded("after.txt") - succeeded("before.txt")
+    print(f"routes on which an attack got as far as a success: {len(routes)}")
+    if len(routes) < 40:
+        sys.exit("the scan hardly got past the validation of its values")
     if given["500"]:
         sys.exit(f"{given['500']} requests ended with 500, so the program did not expect them")
     if bad:
