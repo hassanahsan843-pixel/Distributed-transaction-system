@@ -50,6 +50,7 @@ jobs:
         run: |
           k() { scripts/cluster.sh kubectl "$@"; }
           k get pods -A -o wide; k top nodes || true
+          k get pods -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{range .status.containerStatuses[*]}{.restartCount}{" "}{.lastState.terminated.reason}{" "}{.lastState.terminated.exitCode}{" "}{end}{"\n"}{end}' | awk '$2 > 0 || $5 > 0' || true
           k get events -A --sort-by=.lastTimestamp | grep -v Normal | tail -60 || true
           for space in dtps-data dtps-app dtps-edge dtps-obs dtps-ingress; do
             for pod in $(k -n $space get pods --no-headers | awk '{ split($2, n, "/") } n[1] != n[2] && $3 != "Completed" { print $1 }' | head -12); do

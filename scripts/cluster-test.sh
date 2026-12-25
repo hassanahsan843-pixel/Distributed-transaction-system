@@ -80,6 +80,17 @@ label="$what-$(date +%m%d%H%M%S)"
 time=0.8; [ -z "$new" ] || time=1.2 # of 10 minutes
 rate=0.03; [ "$what" != scale ] || rate=0.06 # of 500 per second
 k exec tester -c k6 -- k6 run --quiet -e PROFILE=constant -e SCALE=$rate -e TIME=$time -e LABEL="$label" /work/workload.js & load=$!
+# Pods that go take their logs with them, so this looks while they exist: connections of the database, and what failed
+watching() {
+  while kill -0 $load 2>/dev/null; do
+    printf '%s ' "$(date -u +%H:%M:%S)"
+    scripts/cluster.sh kubectl -n dtps-data exec postgres-0 -c postgres -- sh -c 'PGPASSWORD=$(cat /run/secrets/postgres/password) psql -U postgres -Atc "SELECT sum(n), string_agg(usename || chr(61) || n, chr(32) ORDER BY n DESC) FROM (SELECT usename, count(*) AS n FROM pg_stat_activity WHERE backend_type = \$\$client backend\$\$ GROUP BY 1) u"' 2>/dev/null || echo "0|no answer"
+    k logs -l "dtps/service in (transaction, identity, ledger, account)" --prefix --since=6s --tail=-1 --max-log-requests=40 2>/dev/null |
+      grep -E "dependency unavailable|session list is unavailable" | sed -E 's/^\[pod\/([a-z]+(-background)?)[^]]*\].*"error_type": "([^"]*)".*/failed: \1 \3/' | cut -c1-200 || true
+    sleep 5
+  done
+}
+watching >.cluster/watched & watcher=$!
 sleep 45
 ok=1
 running() { k get pods -l "app=$1" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}'; }
@@ -121,7 +132,12 @@ case $what in
   *) echo "there is no test $what"; exit 2 ;;
 esac
 kill -0 $load 2>/dev/null || { ok=0; echo "INVALID: the load had ended before"; }
-wait $load || { ok=0; echo "the load ended with an error"; }
+wait $load && ended=0 || ended=1
+wait $watcher || true
+echo "most connections of the database: $(grep -v '^failed' .cluster/watched | sed 's/ /|/' | sort -t'|' -k2,2n | tail -1)"
+echo "refused by the database for lack of connections: $(scripts/cluster.sh kubectl -n dtps-data logs postgres-0 -c postgres --since=40m | grep -cE 'too many clients|remaining connection slots' || true)"
+grep '^failed' .cluster/watched | sort | uniq -c | sort -rn | head -12 || true
+[ $ended = 0 ] || { ok=0; echo "the load ended with an error"; }
 inside "python tools/simulator/live.py settle $label" | tee .cluster/settle || ok=0
 # The SLO allows one failed request in a thousand. Pods that end without a warning also break the requests inside them
 read -r lost all < <(sed -n 's/^answers: //p' .cluster/settle | tr ',' '\n' | awk -F': *' '$1 != " renewed" && $1 != "renewed" { all += $2; if ($1 + 0 != 202) bad += $2 } END { printf "%d %d\n", bad, all }')
