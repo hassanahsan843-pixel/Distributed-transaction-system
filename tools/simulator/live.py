@@ -272,8 +272,11 @@ async def settle(label: str) -> None:
 
 async def reconciliation(finance: Person) -> dict[str, Any]:
     await asyncio.sleep(20)  # a run looks only at what is older than a few seconds
-    run: dict[str, Any] = (await finance.post("/api/v1/admin/reconciliation/run")).json()
     began = time.monotonic()
+    run: dict[str, Any] = (await finance.post("/api/v1/admin/reconciliation/run")).json()
+    while run.get("code") == "RUN_IN_PROGRESS" and time.monotonic() - began < 300:  # the scheduled one has just begun
+        await asyncio.sleep(5)
+        run = (await finance.post("/api/v1/admin/reconciliation/run")).json()
     while run.get("status") == "RUNNING" and time.monotonic() - began < 900:
         await asyncio.sleep(2)
         run = (await finance.get(f"/api/v1/admin/reconciliation/{run['id']}")).json()

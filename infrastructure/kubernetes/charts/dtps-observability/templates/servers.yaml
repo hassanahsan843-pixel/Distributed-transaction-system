@@ -2,7 +2,7 @@
 {{- $servers := list
   (dict "name" "collector" "image" $i.OTEL_COLLECTOR_IMAGE "user" 10001 "ports" (list 4318) "ready" 4318 "memory" "192Mi" "args" (list "--config=/etc/dtps/collector.yaml")
     "config" (dict "collector.yaml" $f.collector) "mount" "/etc/dtps")
-  (dict "name" "tempo" "image" $i.TEMPO_IMAGE "user" 10001 "ports" (list 3200 4318) "ready" 3200 "memory" "512Mi" "args" (list "-config.file=/etc/dtps/tempo.yaml")
+  (dict "name" "tempo" "image" $i.TEMPO_IMAGE "user" 10001 "ports" (list 3200 4318) "ready" 3200 "memory" "1024Mi" "args" (list "-config.file=/etc/dtps/tempo.yaml")
     "config" (dict "tempo.yaml" $f.tempo) "mount" "/etc/dtps" "disk" "/var/tempo")
   (dict "name" "loki" "image" $i.LOKI_IMAGE "user" 10001 "ports" (list 3100) "ready" 3100 "memory" "384Mi" "args" (list "-config.file=/etc/dtps/loki.yaml")
     "config" (dict "loki.yaml" $f.loki) "mount" "/etc/dtps" "disk" "/loki")
@@ -50,7 +50,8 @@ spec:
           {{- with $s.args }}
           args: {{ . | toJson }}
           {{- end }}
-          env: [{{ range $k, $e := $s.env }}{ name: {{ $k }}, value: {{ $e | quote }} }, {{ end }}{ name: HOME, value: /tmp }]
+          # All of them are written in Go, which otherwise learns of the limit only when the kernel ends it
+          env: [{ name: GOMEMLIMIT, value: {{ div (mul (trimSuffix "Mi" $s.memory | int) 4) 5 }}MiB }, {{ range $k, $e := $s.env }}{ name: {{ $k }}, value: {{ $e | quote }} }, {{ end }}{ name: HOME, value: /tmp }]
           ports: [{{ range $n, $p := $s.ports }}{{ if $n }}, {{ end }}{ containerPort: {{ $p }} }{{ end }}]
           readinessProbe: { tcpSocket: { port: {{ $s.ready }} }, periodSeconds: 5 }
           resources: { requests: { cpu: 30m, memory: 64Mi }, limits: { memory: {{ $s.memory }} } }

@@ -498,6 +498,7 @@ services:
   tempo:
     profiles: [obs]
     image: ${TEMPO_IMAGE}
+    environment: { GOMEMLIMIT: 300MiB }
     command: [-config.file=/etc/tempo.yaml]
     volumes: ["./infrastructure/monitoring/tempo.yaml:/etc/tempo.yaml:ro", "tempo:/var/tempo"]
     mem_limit: 384m
