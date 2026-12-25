@@ -1,6 +1,7 @@
 """Calls between services, limits and local secrets."""
 
 import asyncio
+import contextlib
 import stat
 from collections.abc import AsyncIterator, Callable
 from pathlib import Path
@@ -221,3 +222,38 @@ async def test_a_withdrawn_key_stops_working_and_an_outage_of_identity_does_not(
         now[0] += 400
         assert await keys.key("old") is None, "it was withdrawn"
         assert await keys.key("new")
+
+
+async def test_calls_that_took_too_long_leave_no_trace_in_the_connection_pool() -> None:
+    """In a load of three hours, cut-off calls used up all connections, and no call got out until a restart."""
+    slow = asyncio.Event()
+
+    async def serve(reader: asyncio.StreamReader, writer: asyncio.StreamWriter) -> None:
+        with contextlib.suppress(asyncio.IncompleteReadError, ConnectionError):
+            while True:
+                await reader.readuntil(b"\r\n\r\n")
+                if slow.is_set():
+                    await asyncio.sleep(3)
+                writer.write(b"HTTP/1.1 200 OK\r\ncontent-length: 2\r\n\r\n{}")
+                await writer.drain()
+        writer.close()
+
+    class Tokens(ServiceTokens):
+        async def get(self, audience: str, scope: str) -> str:
+            return "token"
+
+    server = await asyncio.start_server(serve, "127.0.0.1", 0)
+    settings = Settings.model_validate({"environment": "ci", "database_url": "postgresql://unused"})
+    async with httpx.AsyncClient(limits=httpx.Limits(max_connections=4)) as http:
+        url = f"http://127.0.0.1:{server.sockets[0].getsockname()[1]}"
+
+        def client() -> ServiceClient:  # a new one each time, because its circuit breaker is not the question here
+            return ServiceClient("ledger-service", url, Tokens(settings, http), http)
+
+        slow.set()
+        calls = [client().call("GET", "/x", "ledger:hold", within=0.3, attempts=1) for _ in range(40)]
+        assert all(isinstance(r, UnknownOutcome) for r in await asyncio.gather(*calls, return_exceptions=True))
+        slow.clear()
+        for _ in range(8):
+            assert await client().call("GET", "/x", "ledger:hold", within=5, attempts=1) == {}
+    server.close()

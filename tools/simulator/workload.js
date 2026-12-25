@@ -6,7 +6,7 @@ import { Counter, Trend } from "k6/metrics";
 import { SharedArray } from "k6/data";
 
 // Reading an element copies it, so this one holds only what is small. With everybody in it, k6 ran out of memory
-const world = new SharedArray("world", () => { const { at, password } = JSON.parse(open("/work/load.json")); return [{ at, password }]; });
+const world = new SharedArray("world", () => { const { at, password, origin } = JSON.parse(open("/work/load.json")); return [{ at, password, origin }]; });
 const people = new SharedArray("people", () => JSON.parse(open("/work/load.json")).people);
 const accounts = new SharedArray("accounts", () => JSON.parse(open("/work/load.json")).accounts);
 const SITE = __ENV.SITE || "http://gateway:8080";
@@ -35,7 +35,7 @@ export const options = {
 };
 
 const answers = Object.fromEntries(["202", "200", "401", "429", "503", "0", "other"].map((c) => [c, new Counter(`answers_${c}`)]));
-const transferTime = new Trend("transfer_ms"), readTime = new Trend("read_ms"), wrong = new Counter("wrong_repeats");
+const transferTime = new Trend("transfer_ms"), readTime = new Trend("read_ms"), wrong = new Counter("wrong_repeats"), renewed = new Counter("answers_renewed"), notRenewed = new Counter("answers_not_renewed");
 const count = (response) => { (answers[response.status] || answers.other).add(1); return response; };
 
 // Each virtual user speaks for a few people and remembers their tokens, because a token lives 10 minutes
@@ -52,19 +52,24 @@ function sender() {
 }
 function headers(index) {
   const person = people[index];
-  const known = tokens[index] || (tokens[index] = { value: person.token, at: world[0].at });
+  const known = tokens[index] || (tokens[index] = { value: person.token, refresh: person.refresh, at: world[0].at });
   if (Date.now() - known.at > 8 * 60_000) {
-    const answer = http.post(`${SITE}/api/v1/auth/login`, JSON.stringify({ email: person.email, password: world[0].password }), { headers: { "Content-Type": "application/json" }, responseType: "text" });
-    if (answer.status === 200) Object.assign(known, { value: `Bearer ${answer.json().access_token}`, at: Date.now() });
+    // Like our pages do: with the refresh cookie, and with the password only when the session has ended
+    let answer = http.post(`${SITE}/api/v1/auth/refresh`, null, { headers: { Cookie: `dtps_refresh=${known.refresh}`, Origin: world[0].origin }, responseType: "text", jar: new http.CookieJar() });
+    if (answer.status === 401) {
+      answer = http.post(`${SITE}/api/v1/auth/login`, JSON.stringify({ email: person.email, password: world[0].password }), { headers: { "Content-Type": "application/json" }, responseType: "text", jar: new http.CookieJar() });
+    }
+    (answer.status === 200 ? renewed : notRenewed).add(1);
+    if (answer.status === 200) Object.assign(known, { value: `Bearer ${answer.json().access_token}`, refresh: answer.cookies.dtps_refresh[0].value, at: Date.now() });
   }
   return { Authorization: known.value, "Content-Type": "application/json" };
 }
 const pick = (list) => list[Math.floor(Math.random() * list.length)];
 // These measure speed. With realistic amounts, people run out of money after a while, and a refusal is less work than
 // a transfer, so a later run would look faster than an earlier one
-const SPEED = ["constant", "ramp", "spike", "burst", "soak"].includes(__ENV.PROFILE);
+const SPEED = __ENV.PROFILE !== "mixed";
 function amount(person) {
-  if (SPEED) return (0.5 + Math.random()).toFixed(2);
+  if (SPEED) return (0.01 + Math.random() * 0.04).toFixed(2); // enough for hours
   const normal = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
   return Math.min(4999, Math.max(0.5, person.median * Math.exp(person.spread * normal))).toFixed(2);
 }

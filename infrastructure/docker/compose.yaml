@@ -415,6 +415,7 @@ services:
 
   reporting-background:
     <<: [*service, *reporting]
+    mem_limit: 320m # it was at its limit during hours of load
     command: [background] # relay and consumers in one process, to save memory on one computer
     depends_on:
       reporting-setup: { condition: service_completed_successfully }

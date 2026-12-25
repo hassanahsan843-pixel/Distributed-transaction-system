@@ -11,5 +11,9 @@ COPY apps ./
 RUN npm run generate && npm run types && OUT=/srv/web npm run build
 
 FROM ${NGINX_IMAGE}
+USER root
+# Corrections that are newer than the image
+RUN apk upgrade --no-cache
+USER nginx
 COPY infrastructure/web/nginx.conf /etc/nginx/nginx.conf
 COPY --from=build /srv/web /srv/web

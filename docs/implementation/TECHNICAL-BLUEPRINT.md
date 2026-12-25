@@ -118,6 +118,8 @@ CREATE INDEX outbox_pending_idx ON outbox_events (id)
     WHERE published_at IS NULL AND parked_at IS NULL;
 CREATE INDEX outbox_published_idx ON outbox_events (published_at)
     WHERE published_at IS NOT NULL;
+CREATE INDEX outbox_parked_idx ON outbox_events (id)
+    WHERE parked_at IS NOT NULL;
 
 CREATE TABLE inbox_events (
     consumer     text        NOT NULL,
@@ -1083,7 +1085,7 @@ Idem = `Idempotency-Key` required. Limit = per user unless stated. The general l
 | `POST /auth/verify-email` | Public | – | 10/h per IP | 204 |
 | `POST /auth/resend-verification` | Public | – | 3/h per email | 202 |
 | `POST /auth/login` | Public | – | 5/min per email and IP | 200 |
-| `POST /auth/refresh` | Refresh cookie | – | 30/min | 200 |
+| `POST /auth/refresh` | Refresh cookie | – | 600/min for an address | 200 |
 | `POST /auth/logout`, `POST /auth/logout-all` | Signed in | – | general | 204 |
 | `POST /auth/password-reset`, `POST /auth/password-reset/confirm` | Public | – | 3/h per email | 202, 204 |
 | `GET /users/me`, `PATCH /users/me` | Signed in | – | general | 200 |
@@ -1581,7 +1583,7 @@ A scheduler moves `PENDING` transactions older than 10 minutes and `UNDER_REVIEW
 ## 7. Security implementation
 
 ### 7.1 Authentication
-- **Passwords:** Argon2id, 64 MiB memory, 3 iterations, parallelism 1; adjusted in Phase 1 to take about 250 ms on the reference machine. Hashing runs in a bounded thread pool so logins cannot starve the service.
+- **Passwords:** Argon2id, 64 MiB memory, 3 iterations, parallelism 1; adjusted in Phase 1 to take about 250 ms on the reference machine. Hashing runs in a bounded thread pool so logins cannot starve the service. At most 30 wait for it; more are answered with `503` and `Retry-After`.
 - **Access token:** JWT, EdDSA, 10 minutes. Claims: `iss`, `aud`, `sub`, `sid`, `roles`, `iat`, `exp`, `jti`. Verifiers fix the algorithm and check issuer and audience.
 - **Keys:** published at JWKS with key IDs; two overlap during rotation. The gateway fetches them every minute in the background and keeps the last ones while Identity is down; services ask again after 5 minutes. So a new key is published a minute before it signs (`scripts/rotate.sh`).
 - **Refresh token:** 256 random bits, only its SHA-256 stored, 7 days idle, 30 days in total, rotated on every use. Reuse revokes the session. To tolerate two browser tabs, a token reused within 10 seconds from the same session returns `409` instead, and the client tries again.

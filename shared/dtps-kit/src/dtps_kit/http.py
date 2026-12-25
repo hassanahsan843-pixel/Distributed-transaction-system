@@ -120,9 +120,13 @@ class ServiceClient:
                     "X-Correlation-ID": str(correlation_id()),
                     "X-DTPS-Service": self._audience,
                 }
-                async with asyncio.timeout(within):
-                    response = await self._http.request(method, self._base + path, json=json, headers=headers)
-            except (httpx.HTTPError, TimeoutError, UnknownOutcome) as error:
+                # Never `asyncio.timeout` here. A call that is cut off from outside keeps its place in the connection
+                # pool for ever, and after some of them no call gets out any more
+                limit = httpx.Timeout(within, connect=within / 4, pool=within / 4)
+                response = await self._http.request(
+                    method, self._base + path, json=json, headers=headers, timeout=limit
+                )
+            except (httpx.HTTPError, UnknownOutcome) as error:
                 failure: Exception = error
             else:
                 if response.status_code < 400:

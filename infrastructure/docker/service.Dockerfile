@@ -28,7 +28,9 @@ COPY services/${SERVICE}-service services/${SERVICE}-service
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked --no-default-groups --no-editable --inexact --package ${SERVICE}-service
 
 FROM ${PYTHON_IMAGE}
-RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dtps
+# Nothing is installed at run time, and pip brings old libraries of its own
+RUN useradd --uid 10001 --no-create-home --shell /usr/sbin/nologin dtps \
+    && rm -rf /usr/local/lib/python3*/site-packages/pip* /usr/local/lib/python3*/ensurepip /usr/local/bin/pip*
 COPY --from=build /opt/venv /opt/venv
 COPY shared/event-schemas /app/event-schemas
 COPY infrastructure/kafka/topics.yaml /app/topics.yaml

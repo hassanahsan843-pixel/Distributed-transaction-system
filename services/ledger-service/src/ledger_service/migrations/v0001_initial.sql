@@ -20,6 +20,8 @@ CREATE INDEX outbox_pending_idx ON outbox_events (id)
     WHERE published_at IS NULL AND parked_at IS NULL;
 CREATE INDEX outbox_published_idx ON outbox_events (published_at)
     WHERE published_at IS NOT NULL;
+CREATE INDEX outbox_parked_idx ON outbox_events (id)
+    WHERE parked_at IS NOT NULL;
 
 CREATE TABLE inbox_events (
     consumer     text        NOT NULL,

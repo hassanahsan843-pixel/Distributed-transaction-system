@@ -206,7 +206,7 @@ async def refresh(
 ) -> AccessToken:
     if not dtps_refresh:
         raise unauthorized()
-    await res.limiter.check("refresh", _subject(client.ip), 30, 60)
+    await res.limiter.check("refresh", _subject(client.ip), 600, 60)  # a whole office can have one address
     return _signed_in(response, await cases.refresh(dtps_refresh, client))
 
 

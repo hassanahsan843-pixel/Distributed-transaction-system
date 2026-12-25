@@ -21,6 +21,7 @@ import httpx
 import psycopg
 from e2e.client import (
     GATEWAY,
+    ORIGIN,
     PASSWORD,
     Person,
     administrator,
@@ -163,11 +164,12 @@ async def tokens(senders: int) -> None:
         async def enter(number: int) -> None:
             person = Person(http, done[number]["email"], PASSWORD)
             async with turn:
-                await sign_in(http, person)
+                refresh = (await sign_in(http, person)).cookies["dtps_refresh"]
             facts = world[number]
             people.append({
                 "email": person.email,
                 "token": person.headers["Authorization"],
+                "refresh": refresh,
                 "account": accounts[number],  # the first account of a person has the number of the person
                 "to": [accounts[r] for r in facts["regulars"] if r in accounts] or everyone[:3],
                 "weight": facts["weight"],
@@ -178,7 +180,7 @@ async def tokens(senders: int) -> None:
         await asyncio.gather(*(enter(n) for n in chosen))
         clearing.cancel()
     people.sort(key=lambda p: p["email"])
-    data = {"at": time.time() * 1000, "password": PASSWORD, "people": people, "accounts": everyone}
+    data = {"at": time.time() * 1000, "password": PASSWORD, "origin": ORIGIN, "people": people, "accounts": everyone}
     (WORK / "load.json").write_text(json.dumps(data), "utf-8")
     (WORK / "k6.json").unlink(missing_ok=True)  # the summary of an earlier load says nothing about the next one
     print(f"{len(people)} people are signed in and send to {len(everyone)} accounts")
@@ -222,6 +224,9 @@ def judge_requests() -> None:
     print(f"arrivals that k6 could not send: {dropped:.0f}")
     if metrics.get("wrong_repeats", {}).get("values", {}).get("count", 0):
         sys.exit("a repeated request got another transaction")
+    # Refusals are quick and make everything look good, but nobody's money moved
+    if codes["answers_401"] * 100 > codes.total():
+        sys.exit("people lost their sign-in during the load")
 
 
 async def settle(label: str) -> None:

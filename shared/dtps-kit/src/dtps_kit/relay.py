@@ -121,8 +121,10 @@ async def measure(database: Database) -> None:
     async with database.transaction() as connection:
         row = (
             await connection.execute(
-                text("""SELECT count(*) FILTER (WHERE parked_at IS NULL) AS pending, count(parked_at) AS parked
-                          FROM outbox_events WHERE published_at IS NULL""")
+                # Two questions, because each has an index. One for both reads the whole table
+                text("""SELECT (SELECT count(*) FROM outbox_events
+                                 WHERE published_at IS NULL AND parked_at IS NULL) AS pending,
+                               (SELECT count(*) FROM outbox_events WHERE parked_at IS NOT NULL) AS parked""")
             )
         ).one()
     PENDING.set(row.pending)

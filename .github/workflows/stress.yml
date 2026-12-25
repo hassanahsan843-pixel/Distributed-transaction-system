@@ -15,20 +15,39 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  choose:
+    # A branch named stress/spike-hot-2 runs only these two. Any other name runs all
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    outputs: { shapes: "${{ steps.choose.outputs.shapes }}" }
+    steps:
+      - id: choose
+        env: { BRANCH: "${{ github.ref_name }}" }
+        run: |
+          # shape, scale, time, minutes for the job, what it means
+          cat > shapes <<'END'
+          ramp   0.15  0.4   60   1 to 150 per second in 6 minutes
+          spike  0.2   1     60   20 per second, then 200 for a minute, then 20
+          burst  0.4   1     60   400 people at the same moment, five times
+          retry  0.12  0.6   60   18 new ones per second, many of them repeated
+          hot    0.16  0.6   60   24 per second, half of them to 10 accounts
+          soak   0.13  0.75  260  20 per second for 3 hours
+          END
+          python3 - <<'END' | tee -a "$GITHUB_OUTPUT"
+          import json, os, re
+          rows = [dict(zip(("shape", "scale", "time", "minutes"), line.split())) for line in open("shapes")]
+          rows = [r | {"minutes": int(r["minutes"])} for r in rows]
+          named = [r for r in rows if r["shape"] in re.split("[/-]", os.environ["BRANCH"])]
+          print("shapes=" + json.dumps(named or rows))
+          END
   shape:
+    needs: choose
     name: ${{ matrix.shape }}
     runs-on: ubuntu-24.04
     timeout-minutes: ${{ matrix.minutes }}
     strategy:
       fail-fast: false
-      matrix:
-        include:
-          - { shape: ramp, scale: 0.15, time: 0.4, minutes: 60 }     # 1 to 150 per second in 6 minutes
-          - { shape: spike, scale: 0.2, time: 1, minutes: 60 }       # 20 per second, then 200 for a minute, then 20
-          - { shape: burst, scale: 0.4, time: 1, minutes: 60 }       # 400 people at the same moment, five times
-          - { shape: retry, scale: 0.12, time: 0.6, minutes: 60 }    # 18 new ones per second, many of them repeated
-          - { shape: hot, scale: 0.16, time: 0.6, minutes: 60 }      # 24 per second, half of them to 10 accounts
-          - { shape: soak, scale: 0.13, time: 0.75, minutes: 260 }   # 20 per second for 3 hours
+      matrix: { include: "${{ fromJSON(needs.choose.outputs.shapes) }}" }
     env:
       SHAPE: ${{ matrix.shape }}
       SCALE: ${{ matrix.scale }}
@@ -56,7 +75,12 @@ jobs:
                    round((percentile_cont(0.95) WITHIN GROUP (ORDER BY extract(epoch FROM t.completed_at - t.created_at)))::numeric, 2) AS p95_s
               FROM transactions t
              WHERE t.description LIKE '$SHAPE-%' GROUP BY 1 ORDER BY 1"
-          docker compose exec -T transaction python -c "import urllib.request as r; print(*[l for l in r.urlopen('http://127.0.0.1:8000/metrics').read().decode().splitlines() if l.startswith(('load_shed_total','db_errors_total'))], sep='\n')"
+          # From Prometheus, because the process has started again since the load, and its counters with it
+          docker compose exec -T reporting python -c "
+          import json, urllib.parse as p, urllib.request as r
+          for q in ('max_over_time(load_shed_total[6h])', 'max_over_time(db_errors_total[6h])', 'sum by (instance, route, status) (max_over_time(http_requests_total{status=~\"429|5..\"}[6h]))'):
+              for x in json.load(r.urlopen('http://prometheus:9090/api/v1/query?' + p.urlencode({'query': q})))['data']['result']:
+                  if float(x['value'][1]): print({k: v for k, v in x['metric'].items() if k != 'job'}, x['value'][1])"
       - name: Alerts that fired
         if: always()
         run: |

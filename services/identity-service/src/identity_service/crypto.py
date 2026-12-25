@@ -3,6 +3,8 @@
 import asyncio
 import hashlib
 import secrets
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID, uuid4
@@ -13,22 +15,36 @@ from argon2.exceptions import InvalidHashError, VerificationError
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey, Ed25519PublicKey
 from dtps_kit.auth import USER_AUDIENCE
+from dtps_kit.errors import unavailable
 from dtps_kit.ids import encode
 
 from identity_service.domain import ACCESS_TTL, SERVICE_TTL
 
 
 class Passwords:
-    """Argon2id, 64 MiB. A few at a time, so that logins cannot use all memory and processors."""
+    """Argon2id, 64 MiB. A few at a time, so that logins cannot use all memory and processors.
 
-    def __init__(self, parallel: int = 3) -> None:
+    Threads of their own are the limit, because a request that is cut off cannot stop its calculation. Only so many
+    wait as get their turn in a few seconds. Behind a longer queue, the work would be for people who have left.
+    """
+
+    def __init__(self, parallel: int = 3, waiting: int = 30) -> None:
         self._hasher = PasswordHasher(time_cost=3, memory_cost=65536, parallelism=1)
-        self._slots = asyncio.Semaphore(parallel)
+        self._threads = ThreadPoolExecutor(parallel, "password")
+        self._inside, self._most = 0, parallel + waiting
         self._unknown = self._hasher.hash(secrets.token_urlsafe(16))
 
+    async def _calculate[T](self, work: Callable[[], T]) -> T:
+        if self._inside >= self._most:
+            raise unavailable("Too many people sign in at the moment. Try again in a few seconds")
+        self._inside += 1
+        try:
+            return await asyncio.get_running_loop().run_in_executor(self._threads, work)
+        finally:
+            self._inside -= 1
+
     async def hash(self, password: str) -> str:
-        async with self._slots:
-            return await asyncio.to_thread(self._hasher.hash, password)
+        return await self._calculate(lambda: self._hasher.hash(password))
 
     async def verify(self, stored: str | None, password: str) -> bool:
         """Takes the same time for an unknown user, so response time does not reveal who has an account."""
@@ -39,8 +55,7 @@ class Passwords:
             except VerificationError, InvalidHashError:
                 return False
 
-        async with self._slots:
-            return await asyncio.to_thread(check)
+        return await self._calculate(check)
 
 
 def new_token() -> tuple[str, bytes]:
