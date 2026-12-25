@@ -52,10 +52,11 @@ jobs:
       - run: docker compose --profile core --profile obs up -d --wait
       - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check
       - run: scripts/e2e.sh ${{ matrix.part }}
-      # The recovery tests break things on purpose. In the others, only a test that sends a broken event may cause an error
+      # The recovery tests break things on purpose and show their logs themselves. Here, one test sends a broken event
       - name: Warnings and errors in the logs
-        if: always()
-        run: scripts/logs.sh ${{ matrix.part == 'e2e' && 'strict "event moved to dead letters"' || '' }}
+        if: always() && matrix.part == 'e2e'
+        run: |
+          scripts/logs.sh strict "account-service: event moved to dead letters"
       - if: failure()
         run: docker compose --profile core logs --tail 200
 
