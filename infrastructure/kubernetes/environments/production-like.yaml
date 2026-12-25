@@ -1,0 +1,8 @@
+# Two or more copies of each API. The services refuse to start with a fault switched on, and there is no way in for tests
+environment: production-like
+tests: false
+replicas: 2
+services:
+  identity: { scale: { min: 2, max: 4 } }
+  ledger: { scale: { min: 2, max: 3 } }
+  transaction: { scale: { min: 2, max: 4 }, parts: { background: { replicas: 2 } } }

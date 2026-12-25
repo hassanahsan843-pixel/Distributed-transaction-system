@@ -1,0 +1,5 @@
+apiVersion: v2
+name: dtps-data
+description: PostgreSQL, Kafka, Redis, object storage and mail
+version: 0.9.0
+appVersion: 0.9.0

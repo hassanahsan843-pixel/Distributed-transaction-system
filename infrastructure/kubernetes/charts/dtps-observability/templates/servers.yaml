@@ -1,0 +1,91 @@
+{{- $f := .Values.files }}{{ $i := .Values.images }}
+{{- $servers := list
+  (dict "name" "collector" "image" $i.OTEL_COLLECTOR_IMAGE "user" 10001 "ports" (list 4318) "ready" 4318 "memory" "192Mi" "args" (list "--config=/etc/dtps/collector.yaml")
+    "config" (dict "collector.yaml" $f.collector) "mount" "/etc/dtps")
+  (dict "name" "tempo" "image" $i.TEMPO_IMAGE "user" 10001 "ports" (list 3200 4318) "ready" 3200 "memory" "512Mi" "args" (list "-config.file=/etc/dtps/tempo.yaml")
+    "config" (dict "tempo.yaml" $f.tempo) "mount" "/etc/dtps" "disk" "/var/tempo")
+  (dict "name" "loki" "image" $i.LOKI_IMAGE "user" 10001 "ports" (list 3100) "ready" 3100 "memory" "384Mi" "args" (list "-config.file=/etc/dtps/loki.yaml")
+    "config" (dict "loki.yaml" $f.loki) "mount" "/etc/dtps" "disk" "/loki")
+  (dict "name" "prometheus" "image" $i.PROMETHEUS_IMAGE "user" 65534 "ports" (list 9090) "ready" 9090 "memory" "512Mi" "mount" "/etc/prometheus" "disk" "/prometheus")
+  (dict "name" "alertmanager" "image" $i.ALERTMANAGER_IMAGE "user" 65534 "ports" (list 9093) "ready" 9093 "memory" "96Mi"
+    "config" (dict "alertmanager.yml" $f.alertmanager) "mount" "/etc/alertmanager" "disk" "/alertmanager")
+  (dict "name" "grafana" "image" $i.GRAFANA_IMAGE "user" 472 "ports" (list 3000) "ready" 3000 "memory" "384Mi"
+    "config" (dict "datasources.yaml" $f.datasources) "mount" "/etc/grafana/provisioning/datasources" "disk" "/var/lib/grafana"
+    "env" (dict "GF_AUTH_ANONYMOUS_ENABLED" "true" "GF_AUTH_ANONYMOUS_ORG_ROLE" "Viewer" "GF_AUTH_DISABLE_LOGIN_FORM" "true" "GF_ANALYTICS_REPORTING_ENABLED" "false" "GF_ANALYTICS_CHECK_FOR_UPDATES" "false")) }}
+{{- range $s := $servers }}
+{{- with $s.config }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: {{ $s.name }} }
+data:
+  {{- range $file, $content := . }}
+  {{ $file }}: |
+{{ required (printf "the file %s" $file) $content | indent 4 }}
+  {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $s.name }} }
+spec: { selector: { app: {{ $s.name }} }, ports: [{{ range $n, $p := $s.ports }}{{ if $n }}, {{ end }}{ name: p{{ $p }}, port: {{ $p }} }{{ end }}] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ $s.name }} }
+spec:
+  strategy: { type: Recreate }
+  selector: { matchLabels: { app: {{ $s.name }} } }
+  template:
+    metadata:
+      labels: { app: {{ $s.name }} }
+      annotations: { checksum/config: {{ $f | toJson | sha256sum }} }
+    spec:
+      automountServiceAccountToken: false
+      enableServiceLinks: false
+      securityContext: { runAsNonRoot: true, runAsUser: {{ $s.user }}, runAsGroup: {{ $s.user }}, fsGroup: {{ $s.user }}, seccompProfile: { type: RuntimeDefault } }
+      containers:
+        - name: {{ $s.name }}
+          image: {{ $s.image }}
+          {{- with $s.args }}
+          args: {{ . | toJson }}
+          {{- end }}
+          env: [{{ range $k, $e := $s.env }}{ name: {{ $k }}, value: {{ $e | quote }} }, {{ end }}{ name: HOME, value: /tmp }]
+          ports: [{{ range $n, $p := $s.ports }}{{ if $n }}, {{ end }}{ containerPort: {{ $p }} }{{ end }}]
+          readinessProbe: { tcpSocket: { port: {{ $s.ready }} }, periodSeconds: 5 }
+          resources: { requests: { cpu: 30m, memory: 64Mi }, limits: { memory: {{ $s.memory }} } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts:
+            - { name: config, mountPath: {{ $s.mount }} }
+            - { name: temporary, mountPath: /tmp }
+            {{- with $s.disk }}
+            - { name: data, mountPath: {{ . }} }
+            {{- end }}
+            {{- if eq $s.name "grafana" }}
+            - { name: provider, mountPath: /etc/grafana/provisioning/dashboards }
+            - { name: dashboards, mountPath: /etc/dtps/dashboards }
+            {{- end }}
+      volumes:
+        - { name: config, configMap: { name: {{ $s.name }} } }
+        - { name: temporary, emptyDir: {} }
+        # Numbers, logs and traces of a cluster that lives for hours. A lasting one needs a disk or a service of a provider
+        - { name: data, emptyDir: { sizeLimit: 2Gi } }
+        {{- if eq $s.name "grafana" }}
+        - { name: provider, configMap: { name: grafana-provider } }
+        - { name: dashboards, configMap: { name: dashboards } } # made by scripts/cluster.sh from the files
+        {{- end }}
+{{- end }}
+---
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: grafana-provider }
+data:
+  provider.yaml: |
+{{ required "files.provider" $f.provider | indent 4 }}
+{{- range $name := list "collector" "prometheus" }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $name }}, namespace: dtps-app }
+spec: { type: ExternalName, externalName: {{ $name }}.{{ $.Release.Namespace }}.svc.cluster.local }
+{{- end }}

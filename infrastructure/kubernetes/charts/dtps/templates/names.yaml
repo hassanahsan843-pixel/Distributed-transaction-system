@@ -1,0 +1,16 @@
+{{- /* The same names as in the Compose stack, for servers in other namespaces. Those that the migrations need before the first
+       release come with the chart dtps-data */}}
+{{- range $name, $_ := .Values.services }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $name }}, namespace: dtps-edge }
+spec: { type: ExternalName, externalName: {{ $name }}.dtps-app.svc.cluster.local }
+{{- end }}
+{{- if .Values.tests }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: gateway, namespace: dtps-app }
+spec: { type: ExternalName, externalName: gateway.dtps-edge.svc.cluster.local }
+{{- end }}

@@ -1,0 +1,5 @@
+apiVersion: v2
+name: dtps
+description: The services, the gateway and the web applications
+version: 0.9.0
+appVersion: 0.9.0

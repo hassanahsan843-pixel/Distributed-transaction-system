@@ -1,0 +1,104 @@
+{{- /* Nothing may enter or leave, except what is named here: the calls of C4 section 5.1 */}}
+{{- $v := .Values }}
+{{- range list "dtps-app" "dtps-edge" }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: nothing, namespace: {{ . }} }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: names, namespace: {{ . }} }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress: [{ to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }], ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }] }]
+{{- end }}
+{{- range $server, $ports := dict "postgres" (list 5432) "kafka" (list 9092) "topics" (list 9094) "redis" (list 6379) "storage" (list 8333) "mail" (list 1025 8025) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: to-{{ $server }}, namespace: dtps-app }
+spec:
+  podSelector: { matchLabels: { dtps/{{ $server }}: "true" } }
+  policyTypes: [Egress]
+  egress:
+    - to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-data } }, podSelector: { matchLabels: { app: {{ if eq $server "topics" }}kafka{{ else }}{{ $server }}{{ end }} } } }]
+      ports: [{{ range $i, $p := $ports }}{{ if $i }}, {{ end }}{ port: {{ $p }} }{{ end }}]
+{{- end }}
+{{- range $name, $s := $v.services }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: to-{{ $name }}, namespace: dtps-app }
+spec:
+  podSelector: { matchLabels: { dtps/calls-{{ $name }}: "true" } }
+  policyTypes: [Egress]
+  egress: [{ to: [{ podSelector: { matchLabels: { app: {{ $name }} } } }], ports: [{ port: 8000 }] }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: {{ $name }}, namespace: dtps-app }
+spec:
+  podSelector: { matchLabels: { app: {{ $name }} } }
+  ingress:
+    - from:
+        - { podSelector: { matchLabels: { dtps/calls-{{ $name }}: "true" } } }
+        - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-edge } }, podSelector: { matchLabels: { app: gateway } } }
+      ports: [{ port: 8000 }]
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: measurements, namespace: dtps-app }
+spec:
+  podSelector: { matchExpressions: [{ key: dtps/service, operator: Exists }] }
+  policyTypes: [Ingress, Egress]
+  ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-obs } }, podSelector: { matchLabels: { app: prometheus } } }], ports: [{ port: 8000 }] }]
+  egress: [{ to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-obs } }, podSelector: { matchLabels: { app: collector } } }], ports: [{ port: 4318 }] }]
+---
+# The page of the system state reads Prometheus
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: to-prometheus, namespace: dtps-app }
+spec:
+  podSelector: { matchLabels: { dtps/monitoring: "true" } }
+  policyTypes: [Egress]
+  egress: [{ to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-obs } }, podSelector: { matchLabels: { app: prometheus } } }], ports: [{ port: 9090 }] }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: gateway, namespace: dtps-edge }
+spec:
+  podSelector: { matchLabels: { app: gateway } }
+  policyTypes: [Ingress, Egress]
+  ingress:
+    - from:
+        - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-ingress } } }
+        {{- if $v.tests }}
+        - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } }, podSelector: { matchLabels: { dtps/tester: "true" } } }
+        {{- end }}
+      ports: [{ port: 8080 }]
+  egress:
+    - { to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } }, podSelector: { matchExpressions: [{ key: dtps/service, operator: Exists }] } }], ports: [{ port: 8000 }] }
+    - { to: [{ podSelector: { matchLabels: { app: web } } }], ports: [{ port: 8080 }] }
+    - { to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-data } }, podSelector: { matchLabels: { app: storage } } }], ports: [{ port: 8333 }] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: web, namespace: dtps-edge }
+spec:
+  podSelector: { matchLabels: { app: web } }
+  ingress: [{ from: [{ podSelector: { matchLabels: { app: gateway } } }], ports: [{ port: 8080 }] }]
+{{- if $v.tests }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: tester, namespace: dtps-app }
+spec:
+  podSelector: { matchLabels: { dtps/tester: "true" } }
+  policyTypes: [Egress]
+  egress:
+    - { to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-edge } }, podSelector: { matchLabels: { app: gateway } } }], ports: [{ port: 8080 }] }
+{{- end }}

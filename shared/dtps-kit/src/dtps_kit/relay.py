@@ -37,9 +37,9 @@ class PermanentSendError(Exception):
 
 
 class KafkaSender:
-    def __init__(self, servers: str) -> None:
+    def __init__(self, connection: Mapping[str, str]) -> None:
         self._producer = Producer({
-            "bootstrap.servers": servers,
+            **connection,
             "acks": "all",
             "enable.idempotence": True,
             "delivery.timeout.ms": 15000,

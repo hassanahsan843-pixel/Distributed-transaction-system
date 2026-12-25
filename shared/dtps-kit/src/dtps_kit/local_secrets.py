@@ -3,6 +3,7 @@
 Each service has its own folder and sees only that one. Files that exist are kept.
 
     python -m dtps_kit.local_secrets ROOT [VOLUME ...]            creates what is missing
+    python -m dtps_kit.local_secrets kubernetes ROOT              the same with more logins, printed for kubectl
     python -m dtps_kit.local_secrets rotate ROOT WHAT             see scripts/rotate.sh and RB-10
 """
 
@@ -21,6 +22,8 @@ POSTGRES_USER = 70
 DATABASES = ("identity", "account", "ledger", "transaction", "notification", "reporting", "risk", "reconciliation")
 CLIENTS = ("account", "ledger", "transaction", "risk", "reconciliation", "notification", "reporting")
 
+# Folders of the servers. All others belong to the services and their jobs
+DATA = {"postgres", "kafka", "redis", "storage", "backup"}
 BUCKETS = {"reporting": ("dtps-reports", "dtps-audit"), "backup": ("dtps-backups",)}
 
 
@@ -48,7 +51,8 @@ def _signing_key() -> str:
     return key.private_bytes(serialization.Encoding.PEM, form, serialization.NoEncryption()).decode()
 
 
-def create(root: Path) -> None:
+def create(root: Path, *, logins: bool = False) -> None:
+    """With `logins`, Kafka and Redis ask for a password too. Only the Kubernetes stack does that."""
     # The PostgreSQL image reads this file as its own user, so it is readable in a folder that only it mounts
     admin = _keep(root / "postgres/password", secrets.token_hex(24), 0o444, 0)
     _keep(root / "bootstrap/admin_url", f"postgresql://postgres:{admin}@postgres:5432/postgres")
@@ -96,6 +100,34 @@ def create(root: Path) -> None:
     _keep(root / "identity-setup/dtps_signing_key", key)
     _keep(root / "identity-setup/dtps_client_hashes", json.dumps(hashes))
     _keep(root / "identity-setup/dtps_admin_password", secrets.token_urlsafe(18))
+    if logins:
+        redis = _keep(root / "redis/password", secrets.token_hex(24))
+        kafka = {"admin": _keep(root / "kafka/admin_password", secrets.token_hex(24))}
+        for name in DATABASES:
+            kafka[f"{name}-service"] = password = _keep(root / f"vault/kafka_{name}", secrets.token_hex(24))
+            for folder in (name, f"{name}-setup"):
+                _keep(root / f"{folder}/dtps_kafka_password", password)
+                _keep(root / f"{folder}/dtps_redis_url", f"redis://:{redis}@redis:6379/0")
+        _keep(root / "topics/passwords.json", json.dumps(kafka))
+
+
+def manifests(root: Path) -> dict[str, object]:
+    """One Kubernetes secret for each folder, so a pod gets only its own. The vault stays outside of the cluster."""
+    items = [
+        {
+            "apiVersion": "v1",
+            "kind": "Secret",
+            "metadata": {
+                "name": f"dtps-{folder.name}",
+                "namespace": "dtps-data" if folder.name in DATA else "dtps-app",
+            },
+            "immutable": False,
+            "stringData": {file.name: file.read_text("utf-8") for file in sorted(folder.iterdir())},
+        }
+        for folder in sorted(root.iterdir())
+        if folder.name != "vault"
+    ]
+    return {"apiVersion": "v1", "kind": "List", "items": items}
 
 
 # The administrator of the database is changed by hand, see RB-10. The first administrator changes the own password
@@ -145,6 +177,9 @@ def main(arguments: list[str]) -> None:
             rotate_signing_key(Path(root), step)
         case ["rotate", root, "passwords"]:
             rotate_passwords(Path(root))
+        case ["kubernetes", root]:
+            create(Path(root), logins=True)
+            print(json.dumps(manifests(Path(root))))
         case ["rotate", *_]:
             sys.exit("rotate ROOT signing-key publish|switch|leaked, or rotate ROOT passwords")
         case [root, *volumes]:

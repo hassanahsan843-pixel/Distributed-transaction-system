@@ -1,0 +1,5 @@
+apiVersion: v2
+name: dtps-observability
+description: Metrics, logs, traces, alerts and dashboards
+version: 0.9.0
+appVersion: 0.9.0

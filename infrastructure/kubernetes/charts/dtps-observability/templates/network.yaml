@@ -1,0 +1,34 @@
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: within }
+spec:
+  podSelector: {}
+  policyTypes: [Ingress, Egress]
+  ingress: [{ from: [{ podSelector: {} }] }]
+  egress:
+    - { to: [{ podSelector: {} }] }
+    - { to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }], ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: collector }
+spec:
+  podSelector: { matchLabels: { app: collector } }
+  ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } } }], ports: [{ port: 4318 }] }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: prometheus }
+spec:
+  podSelector: { matchLabels: { app: prometheus } }
+  policyTypes: [Ingress, Egress]
+  ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } }, podSelector: { matchLabels: { dtps/monitoring: "true" } } }], ports: [{ port: 9090 }] }]
+  egress: [{ to: [{ namespaceSelector: { matchExpressions: [{ key: kubernetes.io/metadata.name, operator: In, values: [dtps-app, dtps-data] }] } }], ports: [{ port: 8000 }] }]
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: alertmanager }
+spec:
+  podSelector: { matchLabels: { app: alertmanager } }
+  policyTypes: [Egress]
+  egress: [{ to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-data } }, podSelector: { matchLabels: { app: mail } } }], ports: [{ port: 1025 }] }]

@@ -1,0 +1,81 @@
+{{- $config := required "gatewayConfig" .Values.gatewayConfig }}
+{{- $marker := "use_remote_address: true" }}
+{{- if not (contains $marker $config) }}{{ fail "the gateway has no use_remote_address, so the address of a client would be wrong" }}{{ end }}
+{{- $config = replace $marker (printf "%s\n                xff_num_trusted_hops: %d" $marker (int .Values.proxiesInFront)) $config }}
+{{- $copies := max 1 (int .Values.replicas) }}
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: gateway, namespace: dtps-edge }
+data:
+  envoy.yaml: |
+{{ $config | indent 4 }}
+{{- range $app, $a := dict "gateway" (dict "image" .Values.images.ENVOY_IMAGE "memory" "256Mi" "cpu" "100m") "web" (dict "image" (include "image" (list .Values "web")) "memory" "64Mi" "cpu" "20m") }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $app }}, namespace: dtps-edge }
+spec: { selector: { app: {{ $app }} }, ports: [{ port: 8080 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ $app }}, namespace: dtps-edge }
+spec:
+  replicas: {{ $copies }}
+  revisionHistoryLimit: 5
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: {{ $app }} } }
+  template:
+    metadata:
+      labels: { app: {{ $app }} }
+      {{- if eq $app "gateway" }}
+      annotations: { checksum/config: {{ $config | sha256sum }} }
+      {{- end }}
+    spec:
+      {{- include "pod" "101" | nindent 6 }}
+      terminationGracePeriodSeconds: {{ add $.Values.shutdown 20 }}
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: {{ $app }} } } }
+      containers:
+        - name: {{ $app }}
+          image: {{ $a.image }}
+          imagePullPolicy: IfNotPresent
+          {{- if eq $app "gateway" }}
+          command: [envoy, -c, /etc/envoy/envoy.yaml, --log-level, warn]
+          {{- end }}
+          ports: [{ containerPort: 8080 }]
+          lifecycle: { preStop: { sleep: { seconds: {{ $.Values.shutdown }} } } }
+          readinessProbe: { httpGet: { path: {{ if eq $app "gateway" }}/api/v1/health{{ else }}/healthz{{ end }}, port: 8080 }, periodSeconds: 5, timeoutSeconds: 3 }
+          resources: { requests: { cpu: {{ $a.cpu }}, memory: 48Mi }, limits: { memory: {{ $a.memory }} } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts:
+            - { name: temporary, mountPath: /tmp }
+            {{- if eq $app "gateway" }}
+            - { name: config, mountPath: /etc/envoy }
+            {{- end }}
+      volumes:
+        - { name: temporary, emptyDir: {} }
+        {{- if eq $app "gateway" }}
+        - { name: config, configMap: { name: gateway } }
+        {{- end }}
+{{- if gt $copies 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: {{ $app }}, namespace: dtps-edge }
+spec: { minAvailable: 1, selector: { matchLabels: { app: {{ $app }} } } }
+{{- end }}
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: Ingress
+metadata:
+  name: dtps
+  namespace: dtps-edge
+  annotations: { traefik.ingress.kubernetes.io/router.entrypoints: websecure }
+spec:
+  ingressClassName: traefik
+  tls: [{ secretName: dtps-tls, hosts: [{{ .Values.hosts.customer }}, {{ .Values.hosts.admin }}, {{ .Values.hosts.operations }}] }]
+  rules:
+    {{- range list .Values.hosts.customer .Values.hosts.admin .Values.hosts.operations }}
+    - { host: {{ . }}, http: { paths: [{ path: /, pathType: Prefix, backend: { service: { name: gateway, port: { number: 8080 } } } }] } }
+    {{- end }}

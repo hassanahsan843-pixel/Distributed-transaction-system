@@ -109,14 +109,16 @@ def is_outage(error: Exception) -> bool:
 class EventConsumer:
     """Processes in order and retries in place. An event that keeps failing goes to the retry topic, then to the DLQ."""
 
-    def __init__(self, servers: str, service: str, subscription: Subscription, database: Database) -> None:
+    def __init__(
+        self, connection: Mapping[str, str], service: str, subscription: Subscription, database: Database
+    ) -> None:
         self._name = subscription.name or service
         DEAD.labels(self._name)  # starts at zero, otherwise the first one would not count as an increase
         self._subscription, self._database = subscription, database
         self._waiting: dict[tuple[str, int], tuple[float, Message]] = {}
         self._measured = 0.0
         self._consumer = Consumer({
-            "bootstrap.servers": servers,
+            **connection,
             "group.id": self._name,
             # Only positions of events that are dealt with are stored, and a thread of the library commits them.
             # A commit that waits for the answer can wait for ever while Kafka hangs, and then nothing is read any more
@@ -131,7 +133,7 @@ class EventConsumer:
             # Longer than the longest wait between attempts, so a retry does not lose the partition
             "max.poll.interval.ms": 300000,
         })  # fmt: skip
-        self._producer = Producer({"bootstrap.servers": servers, "acks": "all", "enable.idempotence": True})
+        self._producer = Producer({**connection, "acks": "all", "enable.idempotence": True})
 
     @property
     def _retry_topic(self) -> str:

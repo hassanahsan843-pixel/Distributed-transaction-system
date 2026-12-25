@@ -1,0 +1,12 @@
+# Values for the official Traefik chart
+deployment: { kind: DaemonSet }
+nodeSelector: { dtps/ingress: "true" }
+tolerations: [{ key: node-role.kubernetes.io/control-plane, operator: Exists, effect: NoSchedule }]
+updateStrategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 1, maxSurge: 0 } }
+providers: { kubernetesCRD: { enabled: false }, kubernetesIngress: { enabled: true } }
+ingressRoute: { dashboard: { enabled: false } }
+service: { type: ClusterIP }
+ports:
+  web: { expose: { default: false } }
+  websecure: { hostPort: 443 }
+global: { checkNewVersion: false, sendAnonymousUsage: false }

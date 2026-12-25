@@ -1,0 +1,83 @@
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: postgres }
+data:
+  pg_hba.conf: |
+{{ required "postgresHba" .Values.postgresHba | indent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: postgres }
+spec: { selector: { app: postgres }, ports: [{ port: 5432 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: backup }
+spec: { clusterIP: None, publishNotReadyAddresses: true, selector: { app: postgres }, ports: [{ port: 8000 }] }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: postgres }
+spec:
+  serviceName: postgres
+  replicas: 1 # a single point of failure that the backups cover, see C4 section 11
+  selector: { matchLabels: { app: postgres } }
+  template:
+    metadata:
+      labels: { app: postgres }
+      annotations: { checksum/config: {{ .Values.postgresHba | sha256sum }} }
+    spec:
+      {{- include "pod" "70" | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      containers:
+        - name: postgres
+          image: {{ .Values.images.POSTGRES_IMAGE }}
+          args:
+            - postgres
+            - -cmax_connections=200
+            - -cshared_buffers=128MB
+            - -chba_file=/etc/postgresql/pg_hba.conf
+            - -carchive_mode=on
+            - -carchive_timeout=60s
+            - -carchive_command=cp %p /archive/.%f && sync /archive/.%f && mv /archive/.%f /archive/%f
+          env:
+            - { name: POSTGRES_PASSWORD_FILE, value: /run/secrets/postgres/password }
+            - { name: POSTGRES_INITDB_ARGS, value: --auth-host=scram-sha-256 }
+          ports: [{ containerPort: 5432 }]
+          startupProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 2, failureThreshold: 150 }
+          readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 5, timeoutSeconds: 5 }
+          livenessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 20, timeoutSeconds: 10, failureThreshold: 6 }
+          resources: { requests: { cpu: 250m, memory: 384Mi }, limits: { memory: 768Mi } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/postgresql }
+            - { name: archive, mountPath: /archive }
+            - { name: config, mountPath: /etc/postgresql }
+            - { name: secret, mountPath: /run/secrets/postgres }
+            - { name: run, mountPath: /var/run/postgresql }
+            - { name: memory, mountPath: /dev/shm }
+            - { name: temporary, mountPath: /tmp }
+        # In the same pod, because it empties the folder of finished WAL files
+        - name: backup
+          image: {{ .Values.backupImage }}
+          imagePullPolicy: IfNotPresent
+          ports: [{ containerPort: 8000 }]
+          resources: { requests: { cpu: 20m, memory: 64Mi }, limits: { memory: 256Mi } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts:
+            - { name: archive, mountPath: /archive }
+            - { name: work, mountPath: /work }
+            - { name: backup-secret, mountPath: /run/secrets/dtps }
+            - { name: temporary, mountPath: /tmp }
+      volumes:
+        - { name: config, configMap: { name: postgres } }
+        - { name: secret, secret: { secretName: dtps-postgres, defaultMode: 0440 } }
+        - { name: backup-secret, secret: { secretName: dtps-backup, defaultMode: 0440 } }
+        - { name: run, emptyDir: {} }
+        - { name: work, emptyDir: {} }
+        - { name: temporary, emptyDir: {} }
+        - { name: memory, emptyDir: { medium: Memory, sizeLimit: 128Mi } }
+  volumeClaimTemplates:
+    {{- include "disk" .Values.disk.postgres | nindent 4 }}
+    - metadata: { name: archive }
+      spec: { accessModes: [ReadWriteOnce], resources: { requests: { storage: 2Gi } } }

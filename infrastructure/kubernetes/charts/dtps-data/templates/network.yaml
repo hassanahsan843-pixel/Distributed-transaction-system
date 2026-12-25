@@ -1,0 +1,55 @@
+# Nothing may enter or leave, except what the other policies name
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: nothing }
+spec: { podSelector: {}, policyTypes: [Ingress, Egress] }
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: within }
+spec:
+  podSelector: {}
+  policyTypes: [Egress]
+  egress:
+    - { to: [{ podSelector: {} }] }
+    - { to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } } }], ports: [{ port: 53, protocol: UDP }, { port: 53, protocol: TCP }] }
+---
+# Kafka servers among each other. The port for logins of servers is also open to the job that creates topics
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: kafka-servers }
+spec:
+  podSelector: { matchLabels: { app: kafka } }
+  ingress:
+    - { from: [{ podSelector: { matchLabels: { app: kafka } } }], ports: [{ port: 9093 }, { port: 9094 }] }
+    - { from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } }, podSelector: { matchLabels: { dtps/topics: "true" } } }], ports: [{ port: 9094 }] }
+{{- range $server, $ports := dict "postgres" (list 5432) "kafka" (list 9092) "redis" (list 6379) "storage" (list 8333) "mail" (list 1025 8025) }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: {{ $server }} }
+spec:
+  podSelector: { matchLabels: { app: {{ $server }} } }
+  ingress:
+    - from:
+        # The label of the pod says which servers it uses
+        - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } }, podSelector: { matchLabels: { dtps/{{ $server }}: "true" } } }
+        {{- if eq $server "storage" }}
+        - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-edge } }, podSelector: { matchLabels: { app: gateway } } }
+        {{- end }}
+        {{- if has $server (list "postgres" "storage") }}
+        - podSelector: { matchLabels: { app: postgres } } # the backup
+        {{- end }}
+        {{- if eq $server "mail" }}
+        - { namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-obs } }, podSelector: { matchLabels: { app: alertmanager } } }
+        {{- end }}
+      ports: [{{ range $i, $p := $ports }}{{ if $i }}, {{ end }}{ port: {{ $p }} }{{ end }}]
+{{- end }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: measurements }
+spec:
+  podSelector: { matchLabels: { app: postgres } }
+  ingress:
+    - { from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-obs } }, podSelector: { matchLabels: { app: prometheus } } }], ports: [{ port: 8000 }] }

@@ -1,0 +1,6 @@
+# From infrastructure/docker/images.env, see scripts/cluster.sh
+images: {}
+backupImage: dtps-backup:local
+kafka: { brokers: 3, memory: 1Gi, heap: "-Xms384m -Xmx512m" }
+disk: { postgres: 10Gi, kafka: 5Gi, redis: 1Gi, storage: 10Gi }
+postgresHba: "" # infrastructure/postgres/pg_hba.conf

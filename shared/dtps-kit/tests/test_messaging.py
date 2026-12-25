@@ -163,7 +163,9 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
     good = [json.dumps(event(new_id(), v).envelope()).encode() for v in range(1, 6)]
     refused = json.dumps(event(new_id(), 99).envelope()).encode()
     messages = [good[0], b"poison", *good[1:], refused, *good]  # every good event is delivered twice
-    assert await KafkaSender(KAFKA).send([(topic, "k", m, {}) for m in messages]) == [None] * len(messages)
+    assert await KafkaSender({"bootstrap.servers": KAFKA}).send([(topic, "k", m, {}) for m in messages]) == [
+        None
+    ] * len(messages)
 
     attempts: list[int] = []
 
@@ -178,7 +180,10 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
 
     stop = asyncio.Event()
     consumer = EventConsumer(
-        KAFKA, group, Subscription([topic], {"ledger.account_opened": handler}, replayable=False), database
+        {"bootstrap.servers": KAFKA},
+        group,
+        Subscription([topic], {"ledger.account_opened": handler}, replayable=False),
+        database,
     )
     task = asyncio.create_task(consumer.run(stop))
     reader = Consumer({"bootstrap.servers": KAFKA, "group.id": f"{group}-r", "auto.offset.reset": "earliest"})
@@ -224,12 +229,12 @@ async def test_failing_event_waits_in_stages_and_then_becomes_a_dead_letter(
             raise RuntimeError("private content")
         await effect(connection, envelope)
 
-    await KafkaSender(KAFKA).send(
+    await KafkaSender({"bootstrap.servers": KAFKA}).send(
         [(topic, "k", json.dumps(e.envelope()).encode(), {}) for e in (hopeless, recovers, healthy)]
     )
     stop = asyncio.Event()
     subscription = Subscription([topic], {"ledger.account_opened": handler}, patient=False)
-    running = asyncio.create_task(EventConsumer(KAFKA, group, subscription, database).run(stop))
+    running = asyncio.create_task(EventConsumer({"bootstrap.servers": KAFKA}, group, subscription, database).run(stop))
     reader = Consumer({"bootstrap.servers": KAFKA, "group.id": f"{group}-reader", "auto.offset.reset": "earliest"})
     reader.subscribe([f"{group}.dlq.v1"])
     async with asyncio.timeout(60):

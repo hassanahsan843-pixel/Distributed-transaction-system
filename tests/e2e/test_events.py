@@ -16,6 +16,7 @@ from e2e.client import (
     employee,
     finished,
     funded_account,
+    kafka,
     mails,
     reset_limits,
     transfer,
@@ -73,7 +74,7 @@ async def test_impossible_event_is_shown_and_can_be_replayed(http: httpx.AsyncCl
     admin = await administrator(http)
     operator = await employee(http, admin, "OPERATOR")
     event = {"event_id": f"evt_{uuid.uuid4().hex}", "event_type": "user.verified", "version": 99}
-    producer = Producer({"bootstrap.servers": "kafka:9092"})
+    producer = Producer(kafka())
     producer.produce("dtps.identity.events.v1", json.dumps(event).encode(), b"test")
     assert await asyncio.to_thread(producer.flush, 20) == 0
 

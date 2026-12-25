@@ -1,0 +1,53 @@
+{{- /* Run before each release. They only add to what exists, so the version before it goes on working */}}
+{{- $v := .Values }}
+{{- $jobs := list
+  (dict "name" "databases" "image" "identity" "secret" "bootstrap" "uses" (list "postgres") "weight" "-20"
+    "command" `DTPS_ADMIN_URL="$(cat /run/secrets/dtps/admin_url)" DTPS_DATABASE_PASSWORDS=/run/secrets/dtps/passwords.json exec python -m dtps_kit.bootstrap`)
+  (dict "name" "topics" "image" "identity" "secret" "topics" "uses" (list "topics") "weight" "-20"
+    "command" (printf "DTPS_KAFKA_SERVERS=kafka:9094 DTPS_KAFKA_REPLICATION=%v exec python -m dtps_kit.topics /app/topics.yaml" $v.kafkaReplication))
+  (dict "name" "storage-setup" "image" "reporting" "secret" "storage-setup" "uses" (list "storage") "weight" "-20"
+    "command" "DTPS_S3_ACCESS_KEY=admin exec python -m dtps_kit.storage dtps-reports dtps-audit dtps-backups") }}
+{{- range $name, $s := $v.services }}
+{{- $command := printf "exec python -m %s_service migrate" $name }}
+{{- if eq $name "identity" }}{{ $command = "python -m identity_service migrate && exec python -m identity_service setup" }}{{ end }}
+{{- $jobs = append $jobs (dict "name" (printf "%s-migration" $name) "image" $name "secret" (printf "%s-setup" $name) "uses" (list "postgres" "redis") "weight" "-10" "command" $command "service" $name) }}
+{{- end }}
+{{- range $jobs }}
+---
+apiVersion: batch/v1
+kind: Job
+metadata:
+  name: {{ .name }}
+  namespace: dtps-app
+  annotations: { helm.sh/hook: "pre-install,pre-upgrade", helm.sh/hook-weight: {{ .weight | quote }}, helm.sh/hook-delete-policy: before-hook-creation }
+spec:
+  backoffLimit: 6
+  activeDeadlineSeconds: 600
+  template:
+    metadata:
+      labels:
+        app: {{ .name }}
+        dtps/job: "true"
+        {{- include "uses" .uses | nindent 8 }}
+    spec:
+      restartPolicy: OnFailure
+      {{- include "pod" "10001" | nindent 6 }}
+      containers:
+        - name: job
+          image: {{ include "image" (list $v .image) }}
+          imagePullPolicy: IfNotPresent
+          command: [sh, -c, {{ .command | quote }}]
+          env:
+            {{- if .service }}
+            {{- include "environment" (list $v .service (index $v.services .service)) | nindent 12 }}
+            - { name: DTPS_ADMIN_EMAIL, value: {{ $v.adminEmail | quote }} }
+            {{- else }}
+            - { name: DTPS_SECRETS_DIR, value: /run/secrets/dtps }
+            {{- end }}
+          resources: { requests: { cpu: 50m, memory: 96Mi }, limits: { memory: 256Mi } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts: [{ name: secret, mountPath: /run/secrets/dtps, readOnly: true }, { name: temporary, mountPath: /tmp }]
+      volumes:
+        - { name: secret, secret: { secretName: dtps-{{ .secret }}, defaultMode: 0440 } }
+        - { name: temporary, emptyDir: {} }
+{{- end }}

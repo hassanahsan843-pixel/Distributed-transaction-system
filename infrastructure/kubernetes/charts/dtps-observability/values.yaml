@@ -1,0 +1,5 @@
+images: {} # from infrastructure/docker/images.env, see scripts/cluster.sh
+# Everything whose numbers Prometheus collects: the name of a service for each pod by itself
+watched:
+  dtps-app: [identity, account, ledger, transaction, notification, reporting, risk, reconciliation]
+files: {} # the files of infrastructure/monitoring, given by scripts/cluster.sh

@@ -1,0 +1,5 @@
+# Only for scripts/cluster-test.sh. Two copies of each API, as in production, and limits for one person out of the way
+replicas: 2
+services:
+  ledger: { scale: { min: 2, max: 3 } }
+  transaction: { scale: { min: 2, max: 4 }, env: { DTPS_TRANSFERS_PER_MINUTE: "1000000", DTPS_REQUESTS_PER_MINUTE: "1000000" } }

@@ -1,0 +1,98 @@
+{{- $v := .Values }}
+{{- range $name, $s := $v.services }}
+---
+apiVersion: v1
+kind: ServiceAccount
+metadata: { name: {{ $name }}, namespace: dtps-app }
+automountServiceAccountToken: false
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $name }}, namespace: dtps-app }
+spec: { selector: { app: {{ $name }} }, ports: [{ port: 8000 }] }
+{{- range $part, $p := merge (dict "" $s) $s.parts }}
+{{- $app := $name }}{{ if $part }}{{ $app = printf "%s-%s" $name $part }}{{ end }}
+---
+# For Prometheus, which asks each pod by itself
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $app }}-pods, namespace: dtps-app }
+spec: { clusterIP: None, publishNotReadyAddresses: true, selector: { app: {{ $app }} }, ports: [{ port: 8000 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: {{ $app }}, namespace: dtps-app }
+spec:
+  {{- if not (and (not $part) $s.scale) }}
+  replicas: {{ if $part }}{{ $p.replicas | default 1 }}{{ else }}{{ $v.replicas }}{{ end }}
+  {{- end }}
+  revisionHistoryLimit: 5
+  progressDeadlineSeconds: 300
+  strategy: { type: RollingUpdate, rollingUpdate: { maxUnavailable: 0, maxSurge: 1 } }
+  selector: { matchLabels: { app: {{ $app }} } }
+  template:
+    metadata:
+      labels:
+        app: {{ $app }}
+        dtps/service: {{ $name }}
+        {{- include "uses" $p.uses | nindent 8 }}
+        {{- range without ($s.calls | default list) "identity" }}
+        dtps/calls-{{ . }}: "true"
+        {{- end }}
+        dtps/calls-identity: "true"
+        {{- if $s.monitoring }}
+        dtps/monitoring: "true"
+        {{- end }}
+    spec:
+      serviceAccountName: {{ $name }}
+      {{- include "pod" "10001" | nindent 6 }}
+      # Requests get 20 seconds to end, after the time in which others learn that this pod goes
+      terminationGracePeriodSeconds: {{ add $v.shutdown 30 }}
+      topologySpreadConstraints:
+        - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: {{ $app }} } } }
+      containers:
+        - name: {{ $name }}
+          image: {{ include "image" (list $v $name) }}
+          imagePullPolicy: IfNotPresent
+          args: [{{ if $part }}{{ $p.command | default $part }}{{ else }}serve{{ end }}]
+          env:
+            {{- include "environment" (list $v $name $s) | nindent 12 }}
+          ports: [{ containerPort: 8000 }]
+          {{- if not $part }}
+          lifecycle: { preStop: { sleep: { seconds: {{ $v.shutdown }} } } }
+          startupProbe: { httpGet: { path: /health/live, port: 8000 }, periodSeconds: 2, failureThreshold: 60 }
+          # Never looks at other servers. Otherwise a fault of the database would restart every pod
+          livenessProbe: { httpGet: { path: /health/live, port: 8000 }, periodSeconds: 10, timeoutSeconds: 5, failureThreshold: 6 }
+          readinessProbe: { httpGet: { path: /health/ready, port: 8000 }, periodSeconds: 5, timeoutSeconds: 3, failureThreshold: 3 }
+          {{- else }}
+          startupProbe: { tcpSocket: { port: 8000 }, periodSeconds: 2, failureThreshold: 60 }
+          livenessProbe: { httpGet: { path: /metrics, port: 8000 }, periodSeconds: 20, timeoutSeconds: 10, failureThreshold: 6 }
+          {{- end }}
+          # No limit of processor time: it would only make answers slower
+          resources: { requests: { cpu: {{ if $part }}50m{{ else }}{{ $s.cpu | default "100m" }}{{ end }}, memory: 160Mi }, limits: { memory: {{ $p.memory | default "256Mi" }} } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts: [{ name: secret, mountPath: /run/secrets/dtps, readOnly: true }, { name: temporary, mountPath: /tmp }]
+      volumes:
+        - { name: secret, secret: { secretName: dtps-{{ $name }}, defaultMode: 0440 } }
+        - { name: temporary, emptyDir: {} }
+{{- end }}
+{{- with $s.scale }}
+---
+apiVersion: autoscaling/v2
+kind: HorizontalPodAutoscaler
+metadata: { name: {{ $name }}, namespace: dtps-app }
+spec:
+  scaleTargetRef: { apiVersion: apps/v1, kind: Deployment, name: {{ $name }} }
+  minReplicas: {{ .min }}
+  maxReplicas: {{ .max }}
+  metrics: [{ type: Resource, resource: { name: cpu, target: { type: Utilization, averageUtilization: 65 } } }]
+  behavior: { scaleDown: { stabilizationWindowSeconds: 120 } }
+{{- end }}
+{{- if gt (int (($s.scale | default dict).min | default $v.replicas)) 1 }}
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: {{ $name }}, namespace: dtps-app }
+spec: { minAvailable: 1, selector: { matchLabels: { app: {{ $name }} } } }
+{{- end }}
+{{- end }}

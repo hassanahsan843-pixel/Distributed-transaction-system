@@ -171,12 +171,12 @@ class Service:
             await resources.close()
 
     async def _loop(self, name: str, resources: Resources, stop: asyncio.Event) -> None:
-        servers = resources.settings.kafka_servers
+        kafka = resources.settings.kafka()
         if name in self.loops:
             await self.loops[name](resources, stop)
         elif name == "relay":
-            await run_relay(resources.db, KafkaSender(servers), stop)
+            await run_relay(resources.db, KafkaSender(kafka), stop)
         else:
             async with asyncio.TaskGroup() as group:
                 for subscription in self.all_subscriptions():
-                    group.create_task(EventConsumer(servers, self.name, subscription, resources.db).run(stop))
+                    group.create_task(EventConsumer(kafka, self.name, subscription, resources.db).run(stop))

@@ -1,0 +1,46 @@
+# Phase 9: the system in a Kubernetes cluster that lives for one job. Each test has a machine of its own
+name: Cluster
+
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "47 3 * * 6" }]
+  push:
+    branches: ["cluster/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: cluster-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  cluster:
+    name: ${{ matrix.test }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 75
+    strategy:
+      fail-fast: false
+      matrix:
+        test: [e2e, release, rollback, scale, pods, broker]
+    env: { TEST: "${{ matrix.test }}" }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: scripts/cluster-tools.sh
+      - run: docker compose --profile core build
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
+      - run: scripts/cluster.sh up staging
+        env: { VALUES: tests/performance/cluster.yaml }
+      - run: scripts/cluster-test.sh "$TEST"
+      - if: failure()
+        run: |
+          k() { scripts/cluster.sh kubectl "$@"; }
+          k get pods -A -o wide; k top nodes || true
+          k get events -A --sort-by=.lastTimestamp | grep -v Normal | tail -60 || true
+          for space in dtps-data dtps-app dtps-edge dtps-obs dtps-ingress; do
+            for pod in $(k -n $space get pods --no-headers | awk '{ split($2, n, "/") } n[1] != n[2] && $3 != "Completed" { print $1 }' | head -12); do
+              echo "== $space $pod"; k -n $space logs "$pod" --all-containers --tail 25 2>&1 | cut -c1-400 || true
+              k -n $space logs "$pod" --all-containers --tail 15 --previous 2>/dev/null | cut -c1-400 || true
+            done
+          done

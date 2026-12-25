@@ -1,0 +1,29 @@
+environment: staging # staging or production-like
+tests: false # lets the pod of scripts/cluster.sh in, which runs loads and tests
+address: https://localhost:8443
+hosts: { customer: localhost, admin: admin.localhost, operations: operations.localhost }
+# Everybody comes from one address in tests. Zero servers in front of the gateway would let a client invent its address
+proxiesInFront: 1
+adminEmail: admin@dtps.local
+otlp: http://collector:4318
+kafkaReplication: 3
+images: {} # from infrastructure/docker/images.env, see scripts/cluster.sh
+# Images of this project. `digests` has priority, and a release always gives it
+image: { registry: "", tag: local, digests: {} }
+gatewayConfig: "" # infrastructure/envoy/envoy.yaml
+
+replicas: 1 # of each API without `scale`
+shutdown: 10 # seconds in which a stopping pod still answers, until everybody knows that it goes
+
+# `uses`: servers of the data platform.  `calls`: other services.  Both open the network, and nothing else does
+# `scale`: copies of the API by processor use, within the budget of database connections (Blueprint 13.4)
+# `parts`: processes without an API. `background` does everything that runs beside requests
+services:
+  identity: { memory: 512Mi, cpu: 200m, uses: [postgres, redis], parts: { background: { uses: [postgres, redis, kafka] } } }
+  account: { uses: [postgres, redis], calls: [identity, ledger], parts: { background: { uses: [postgres, redis, kafka] } } }
+  ledger: { cpu: 200m, pool: 15, uses: [postgres, redis], calls: [identity], scale: { min: 1, max: 3 }, parts: { background: { uses: [postgres, redis, kafka] } } }
+  transaction: { cpu: 250m, pool: 8, uses: [postgres, redis], calls: [identity, account, ledger, risk], scale: { min: 1, max: 3 }, parts: { background: { uses: [postgres, redis, kafka] } } }
+  notification: { uses: [postgres, redis], calls: [identity], parts: { background: { uses: [postgres, redis, kafka, mail] } } }
+  reporting: { pool: 8, uses: [postgres, redis, storage], calls: [identity, ledger], monitoring: true, env: { DTPS_S3_ACCESS_KEY: reporting }, parts: { background: { memory: 384Mi, uses: [postgres, redis, kafka, storage] } } }
+  risk: { uses: [postgres, redis], calls: [identity], parts: { background: { uses: [postgres, redis, kafka] } } }
+  reconciliation: { uses: [postgres, redis], calls: [identity], parts: { background: { uses: [postgres, redis, kafka] } } }

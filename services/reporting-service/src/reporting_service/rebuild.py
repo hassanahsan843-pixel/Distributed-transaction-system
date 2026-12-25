@@ -3,7 +3,7 @@
 import asyncio
 import json
 import logging
-from collections.abc import Iterable
+from collections.abc import Iterable, Mapping
 
 from confluent_kafka import Consumer, TopicPartition
 from dtps_kit.consumer import Envelope
@@ -69,10 +69,10 @@ async def switch(database: Database) -> dict[str, int]:
     return different
 
 
-def _read(servers: str, batch: int = 500) -> Iterable[list[Envelope]]:
+def _read(kafka: Mapping[str, str], batch: int = 500) -> Iterable[list[Envelope]]:
     """Every event that was in the topics when the rebuild began, in batches."""
     consumer = Consumer({
-        "bootstrap.servers": servers,
+        **kafka,
         "group.id": f"reporting-rebuild-{new_id().hex}",
         "enable.auto.commit": False,
         "auto.offset.reset": "earliest",
@@ -104,9 +104,9 @@ def _read(servers: str, batch: int = 500) -> Iterable[list[Envelope]]:
         consumer.close()
 
 
-async def rebuild(database: Database, servers: str) -> dict[str, int]:
+async def rebuild(database: Database, kafka: Mapping[str, str]) -> dict[str, int]:
     await start(database)
-    batches = iter(_read(servers))
+    batches = iter(_read(kafka))
     count = 0
     while (batch := await asyncio.to_thread(next, batches, None)) is not None:
         await apply(database, batch)

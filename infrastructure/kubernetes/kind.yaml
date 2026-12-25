@@ -1,0 +1,9 @@
+# A cluster on one computer. The ingress controller listens on the first node, and only this computer reaches it
+kind: Cluster
+apiVersion: kind.x-k8s.io/v1alpha4
+nodes:
+  - role: control-plane
+    labels: { dtps/ingress: "true" }
+    extraPortMappings: [{ containerPort: 443, hostPort: 8443, listenAddress: 127.0.0.1 }]
+  - role: worker
+  - role: worker

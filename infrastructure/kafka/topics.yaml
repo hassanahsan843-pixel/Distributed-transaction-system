@@ -24,3 +24,15 @@ topics:
   reporting-service.dlq.v1: { partitions: 1, retention_days: 30 }
   reporting-audit.dlq.v1: { partitions: 1, retention_days: 30 }
 defaults: { retention_days: 7 }
+# Where Kafka has logins, a service may do only this. Each one also writes its audit events, and reads and writes its own
+# retry topic and dead letters. Reading needs a consumer group, and its name begins with that of the service
+access:
+  identity-service: { writes: [dtps.identity.events.v1] }
+  account-service: { writes: [dtps.account.events.v1], reads: [dtps.identity.events.v1, dtps.ledger.events.v1] }
+  ledger-service: { writes: [dtps.ledger.events.v1], reads: [dtps.account.events.v1] }
+  transaction-service: { writes: [dtps.transaction.events.v1], reads: [dtps.account.events.v1, dtps.risk.events.v1] }
+  notification-service: { writes: [dtps.notification.events.v1], reads: [dtps.transaction.events.v1, dtps.account.events.v1, dtps.identity.events.v1] }
+  risk-service: { writes: [dtps.risk.events.v1], reads: [dtps.transaction.events.v1, dtps.account.events.v1] }
+  reconciliation-service: { writes: [dtps.reconciliation.events.v1] }
+  # Reads everything for analytics, audit and dead letters, and sends dead letters back to the retry topics
+  reporting-service: { writes: ["*.retry.v1", reporting-audit.dlq.v1], reads: ["*"], groups: reporting- }

@@ -1,0 +1,3 @@
+# One copy of everything, small. Faults can be switched on, and the test pod may enter
+environment: staging
+tests: true

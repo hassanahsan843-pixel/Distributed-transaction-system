@@ -1,0 +1,102 @@
+{{- $n := int .Values.kafka.brokers }}
+{{- $safe := min $n 3 }}
+{{- $voters := list }}
+{{- range until $n }}{{ $voters = append $voters (printf "%d@kafka-%d.kafka-nodes.%s.svc.cluster.local:9093" . . $.Release.Namespace) }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: kafka }
+data:
+  start.sh: |
+    set -eu
+    id=${HOSTNAME##*-}
+    host=$HOSTNAME.kafka-nodes.{{ .Release.Namespace }}.svc.cluster.local
+    password=$(cat /run/secrets/kafka/admin_password)
+    servers="org.apache.kafka.common.security.plain.PlainLoginModule required username=\"admin\" password=\"$password\" user_admin=\"$password\";"
+    cat > /tmp/server.properties <<END
+    node.id=$id
+    process.roles=broker,controller
+    controller.quorum.voters={{ join "," $voters }}
+    # Services use CLIENT, each with a login of its own. The servers and the setup job use the other two
+    listeners=CLIENT://:9092,CONTROLLER://:9093,INTERNAL://:9094
+    advertised.listeners=CLIENT://$host:9092,INTERNAL://$host:9094
+    listener.security.protocol.map=CLIENT:SASL_PLAINTEXT,CONTROLLER:SASL_PLAINTEXT,INTERNAL:SASL_PLAINTEXT
+    inter.broker.listener.name=INTERNAL
+    controller.listener.names=CONTROLLER
+    sasl.mechanism.inter.broker.protocol=PLAIN
+    sasl.mechanism.controller.protocol=PLAIN
+    listener.name.client.sasl.enabled.mechanisms=SCRAM-SHA-512
+    listener.name.internal.sasl.enabled.mechanisms=PLAIN
+    listener.name.controller.sasl.enabled.mechanisms=PLAIN
+    listener.name.client.scram-sha-512.sasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required;
+    listener.name.internal.plain.sasl.jaas.config=$servers
+    listener.name.controller.plain.sasl.jaas.config=$servers
+    authorizer.class.name=org.apache.kafka.metadata.authorizer.StandardAuthorizer
+    super.users=User:admin
+    allow.everyone.if.no.acl.found=false
+    auto.create.topics.enable=false
+    default.replication.factor={{ $safe }}
+    min.insync.replicas={{ max 1 (sub $safe 1) }}
+    offsets.topic.replication.factor={{ $safe }}
+    transaction.state.log.replication.factor={{ $safe }}
+    transaction.state.log.min.isr={{ max 1 (sub $safe 1) }}
+    group.initial.rebalance.delay.ms=1000
+    log.dirs=/var/lib/kafka/data
+    END
+    /opt/kafka/bin/kafka-storage.sh format --ignore-formatted -t {{ .Values.kafka.cluster | default "ZHRwcy1rYWZrYS0wMDAwMQ" }} -c /tmp/server.properties
+    exec /opt/kafka/bin/kafka-server-start.sh /tmp/server.properties
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka }
+spec: { selector: { app: kafka }, ports: [{ name: client, port: 9092 }, { name: internal, port: 9094 }] }
+---
+apiVersion: v1
+kind: Service
+metadata: { name: kafka-nodes }
+spec: { clusterIP: None, publishNotReadyAddresses: true, selector: { app: kafka }, ports: [{ name: client, port: 9092 }, { name: controller, port: 9093 }, { name: internal, port: 9094 }] }
+---
+apiVersion: policy/v1
+kind: PodDisruptionBudget
+metadata: { name: kafka }
+spec: { maxUnavailable: 1, selector: { matchLabels: { app: kafka } } }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: kafka }
+spec:
+  serviceName: kafka-nodes
+  replicas: {{ $n }}
+  podManagementPolicy: Parallel # they elect a leader among themselves, so the first one waits for the others
+  selector: { matchLabels: { app: kafka } }
+  template:
+    metadata: { labels: { app: kafka } }
+    spec:
+      {{- include "pod" "1000" | nindent 6 }}
+      terminationGracePeriodSeconds: 60
+      affinity:
+        podAntiAffinity:
+          preferredDuringSchedulingIgnoredDuringExecution:
+            - { weight: 100, podAffinityTerm: { topologyKey: kubernetes.io/hostname, labelSelector: { matchLabels: { app: kafka } } } }
+      containers:
+        - name: kafka
+          image: {{ .Values.images.KAFKA_IMAGE }}
+          command: [bash, /etc/dtps/start.sh]
+          env:
+            - { name: KAFKA_HEAP_OPTS, value: {{ .Values.kafka.heap | quote }} }
+            - { name: LOG_DIR, value: /tmp/logs }
+          ports: [{ containerPort: 9092 }, { containerPort: 9093 }, { containerPort: 9094 }]
+          startupProbe: { tcpSocket: { port: 9092 }, periodSeconds: 3, failureThreshold: 100 }
+          readinessProbe: { tcpSocket: { port: 9092 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 150m, memory: 640Mi }, limits: { memory: {{ .Values.kafka.memory }} } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts:
+            - { name: data, mountPath: /var/lib/kafka/data }
+            - { name: config, mountPath: /etc/dtps }
+            - { name: secret, mountPath: /run/secrets/kafka }
+            - { name: temporary, mountPath: /tmp }
+      volumes:
+        - { name: config, configMap: { name: kafka } }
+        - { name: secret, secret: { secretName: dtps-kafka, defaultMode: 0440 } }
+        - { name: temporary, emptyDir: {} }
+  volumeClaimTemplates:
+    {{- include "disk" .Values.disk.kafka | nindent 4 }}

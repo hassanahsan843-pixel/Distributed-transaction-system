@@ -1,0 +1,87 @@
+apiVersion: v1
+kind: Service
+metadata: { name: redis }
+spec: { selector: { app: redis }, ports: [{ port: 6379 }] }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: redis }
+spec:
+  serviceName: redis
+  selector: { matchLabels: { app: redis } }
+  template:
+    metadata: { labels: { app: redis } }
+    spec:
+      {{- include "pod" "999" | nindent 6 }}
+      containers:
+        - name: redis
+          image: {{ .Values.images.REDIS_IMAGE }}
+          command: [sh, -c, 'printf "requirepass %s\n" "$(cat /run/secrets/redis/password)" > /tmp/redis.conf && exec redis-server /tmp/redis.conf --dir /data --appendonly yes --maxmemory 96mb --maxmemory-policy volatile-ttl']
+          ports: [{ containerPort: 6379 }]
+          readinessProbe: { tcpSocket: { port: 6379 }, periodSeconds: 5 }
+          livenessProbe: { tcpSocket: { port: 6379 }, periodSeconds: 20, failureThreshold: 6 }
+          resources: { requests: { cpu: 30m, memory: 64Mi }, limits: { memory: 192Mi } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts: [{ name: data, mountPath: /data }, { name: secret, mountPath: /run/secrets/redis }, { name: temporary, mountPath: /tmp }]
+      volumes:
+        - { name: secret, secret: { secretName: dtps-redis, defaultMode: 0440 } }
+        - { name: temporary, emptyDir: {} }
+  volumeClaimTemplates:
+    {{- include "disk" .Values.disk.redis | nindent 4 }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: storage }
+spec: { selector: { app: storage }, ports: [{ port: 8333 }] }
+---
+apiVersion: apps/v1
+kind: StatefulSet
+metadata: { name: storage }
+spec:
+  serviceName: storage
+  selector: { matchLabels: { app: storage } }
+  template:
+    metadata: { labels: { app: storage } }
+    spec:
+      {{- include "pod" "1000" | nindent 6 }}
+      containers:
+        - name: storage
+          image: {{ .Values.images.OBJECT_STORAGE_IMAGE }}
+          # Its parts are in one process and find each other at an address that a new pod keeps. Others need only S3
+          command: [weed, server, -dir=/data, -s3, -s3.config=/run/secrets/storage/s3.json, -ip=127.0.0.1, -ip.bind=0.0.0.0, -master.volumeSizeLimitMB=256, -volume.max=40]
+          ports: [{ containerPort: 8333 }]
+          startupProbe: { tcpSocket: { port: 8333 }, periodSeconds: 2, failureThreshold: 90 }
+          readinessProbe: { tcpSocket: { port: 8333 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 50m, memory: 128Mi }, limits: { memory: 512Mi } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts: [{ name: data, mountPath: /data }, { name: secret, mountPath: /run/secrets/storage }, { name: temporary, mountPath: /tmp }]
+      volumes:
+        - { name: secret, secret: { secretName: dtps-storage, defaultMode: 0440 } }
+        - { name: temporary, emptyDir: {} }
+  volumeClaimTemplates:
+    {{- include "disk" .Values.disk.storage | nindent 4 }}
+---
+# Shows emails instead of sending them. A real environment replaces it with a mail service
+apiVersion: v1
+kind: Service
+metadata: { name: mail }
+spec: { selector: { app: mail }, ports: [{ name: smtp, port: 1025 }, { name: page, port: 8025 }] }
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata: { name: mail }
+spec:
+  selector: { matchLabels: { app: mail } }
+  template:
+    metadata: { labels: { app: mail } }
+    spec:
+      {{- include "pod" "1000" | nindent 6 }}
+      containers:
+        - name: mail
+          image: {{ .Values.images.MAIL_IMAGE }}
+          ports: [{ containerPort: 1025 }, { containerPort: 8025 }]
+          readinessProbe: { tcpSocket: { port: 1025 }, periodSeconds: 5 }
+          resources: { requests: { cpu: 10m, memory: 32Mi }, limits: { memory: 96Mi } }
+          {{- include "container" . | nindent 10 }}
+          volumeMounts: [{ name: temporary, mountPath: /tmp }]
+      volumes: [{ name: temporary, emptyDir: {} }]

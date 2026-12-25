@@ -59,7 +59,7 @@ async def schedule(resources: Resources, stop: asyncio.Event) -> None:
 
 
 async def rebuild_command(resources: Resources) -> None:
-    for table, count in (await rebuild(resources.db, resources.settings.kafka_servers)).items():
+    for table, count in (await rebuild(resources.db, resources.settings.kafka())).items():
         print(f"{table}: {count} rows were different and are corrected")
 
 

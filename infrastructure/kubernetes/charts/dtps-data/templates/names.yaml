@@ -1,0 +1,13 @@
+{{- /* The same names as in the Compose stack, for those who are in another namespace */}}
+{{- range $name := list "postgres" "kafka" "redis" "storage" "mail" }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: {{ $name }}, namespace: dtps-app }
+spec: { type: ExternalName, externalName: {{ $name }}.{{ $.Release.Namespace }}.svc.cluster.local }
+{{- end }}
+---
+apiVersion: v1
+kind: Service
+metadata: { name: storage, namespace: dtps-edge }
+spec: { type: ExternalName, externalName: storage.{{ .Release.Namespace }}.svc.cluster.local }

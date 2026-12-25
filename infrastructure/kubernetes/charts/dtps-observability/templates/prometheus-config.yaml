@@ -1,0 +1,20 @@
+{{- $names := list "backup.dtps-data.svc.cluster.local" }}
+{{- range $space, $services := .Values.watched }}{{ range $services }}
+{{- $names = concat $names (list (printf "%s-pods.%s.svc.cluster.local" . $space) (printf "%s-background-pods.%s.svc.cluster.local" . $space)) }}
+{{- end }}{{ end }}
+apiVersion: v1
+kind: ConfigMap
+metadata: { name: prometheus }
+data:
+  prometheus.yml: |
+    global: { scrape_interval: 10s, evaluation_interval: 15s }
+    rule_files: [alerts.yaml]
+    alerting: { alertmanagers: [{ static_configs: [{ targets: ["alertmanager:9093"] }] }] }
+    scrape_configs:
+      - job_name: dtps
+        dns_sd_configs: [{ type: A, port: 8000, refresh_interval: 10s, names: {{ $names | toJson }} }]
+        relabel_configs:
+          # `ledger/10.244.1.7:8000`: the name says more to people than the address
+          - { source_labels: [__meta_dns_name, __address__], separator: ";", regex: '([a-z-]+?)(?:-pods)?\..*;(.*)', target_label: instance, replacement: "$1/$2" }
+  alerts.yaml: |
+{{ required "files.alerts" .Values.files.alerts | indent 4 }}

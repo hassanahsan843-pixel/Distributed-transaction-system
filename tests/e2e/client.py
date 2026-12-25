@@ -1,6 +1,7 @@
 """Acts as people who use the running stack through the gateway."""
 
 import asyncio
+import json
 import os
 import re
 import uuid
@@ -12,18 +13,34 @@ from typing import Any
 
 import httpx
 import psycopg
+from dtps_kit.settings import kafka_connection
 from invariants import check_reporting
 from redis.asyncio import Redis
 
 GATEWAY = os.environ.get("DTPS_GATEWAY", "http://gateway:8080")
 SECRETS = Path(os.environ.get("DTPS_ALL_SECRETS", "/secrets"))
-ORIGIN = "http://localhost:8080"
+ORIGIN = os.environ.get("DTPS_ORIGIN", "http://localhost:8080")
 PASSWORD = "violet-Harbour-93-lamp"
+
+
+def redis_url() -> str:
+    """The Kubernetes stack has a password for Redis, and the one on a single computer has none."""
+    file = SECRETS / "identity/dtps_redis_url"
+    return file.read_text("utf-8") if file.exists() else "redis://redis:6379/0"
+
+
+def kafka() -> dict[str, str]:
+    """A connection that may do everything, to send events that no service would send."""
+    file = SECRETS / "topics/passwords.json"
+    if not file.exists():
+        return {"bootstrap.servers": "kafka:9092"}
+    password = json.loads(file.read_text("utf-8"))["admin"]
+    return kafka_connection("kafka:9094", "admin", password) | {"sasl.mechanism": "PLAIN"}
 
 
 async def reset_limits() -> None:
     """All tests share one address, so limits of an earlier run would stop them."""
-    redis: Redis = Redis.from_url("redis://redis:6379/0")
+    redis: Redis = Redis.from_url(redis_url())
     async for key in redis.scan_iter("rate:*"):
         await redis.delete(key)
     await redis.aclose()
