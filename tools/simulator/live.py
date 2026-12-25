@@ -209,6 +209,10 @@ def judge_transactions(label: str) -> None:
         p50, p95, p99 = times[2]
         print(f"completed {times[0]} in {times[1]:.0f} s = {times[0] / max(float(times[1]), 1):.1f} per second")
         print(f"time to complete: p50 {p50:.2f} s, p95 {p95:.2f} s, p99 {p99:.2f} s")
+    # One full-hour load passed although 84% of its transfers were refused, because the people had no money left
+    refused = sum(row[2] for row in rows if row[0] == "REJECTED")
+    if refused * 5 > sum(row[2] for row in rows):
+        sys.exit("INVALID: more than a fifth of the transfers were refused, so this was no realistic load")
 
 
 def judge_requests() -> None:
@@ -221,6 +225,7 @@ def judge_requests() -> None:
     for name in ("transfer_ms", "read_ms"):
         if name in metrics:
             print(name, {k: round(v) for k, v in metrics[name]["values"].items()})
+    print(f"people who did something: {metrics['people_active']['values']['count']:.0f}")
     dropped = metrics.get("dropped_iterations", {}).get("values", {}).get("count", 0)
     print(f"arrivals that k6 could not send: {dropped:.0f}")
     if metrics.get("wrong_repeats", {}).get("values", {}).get("count", 0):

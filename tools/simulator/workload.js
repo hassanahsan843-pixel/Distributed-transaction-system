@@ -26,7 +26,8 @@ const PROFILES = {
   soak: { load: steady(150, 4 * 3600) },
   retry: { load: { ...steady(150, 600), exec: "retry" } },
   hot: { load: { ...steady(150, 600), exec: "hot" } },
-  mixed: { load: { ...steady(150, 3600), exec: "mixed" } },
+  // All virtual users from the start. The people of one that never starts would send nothing
+  mixed: { load: { ...steady(150, 3600), preAllocatedVUs: MOST, exec: "mixed" } },
 };
 if (!PROFILES[__ENV.PROFILE]) throw new Error(`PROFILE must be one of ${Object.keys(PROFILES).join(", ")}`);
 export const options = {
@@ -34,6 +35,7 @@ export const options = {
   summaryTrendStats: ["med", "p(95)", "p(99)", "max"],
 };
 
+const active = new Counter("people_active");
 const answers = Object.fromEntries(["202", "200", "401", "429", "503", "0", "other"].map((c) => [c, new Counter(`answers_${c}`)]));
 const transferTime = new Trend("transfer_ms"), readTime = new Trend("read_ms"), wrong = new Counter("wrong_repeats"), renewed = new Counter("answers_renewed"), notRenewed = new Counter("answers_not_renewed");
 const count = (response) => { (answers[response.status] || answers.other).add(1); return response; };
@@ -52,6 +54,7 @@ function sender() {
 }
 function headers(index) {
   const person = people[index];
+  if (!tokens[index]) active.add(1);
   const known = tokens[index] || (tokens[index] = { value: person.token, refresh: person.refresh, at: world[0].at });
   if (Date.now() - known.at > 8 * 60_000) {
     // Like our pages do: with the refresh cookie, and with the password only when the session has ended
@@ -71,7 +74,10 @@ const SPEED = __ENV.PROFILE !== "mixed";
 function amount(person) {
   if (SPEED) return (0.01 + Math.random() * 0.04).toFixed(2); // enough for hours
   const normal = Math.sqrt(-2 * Math.log(1 - Math.random())) * Math.cos(2 * Math.PI * Math.random());
-  return Math.min(4999, Math.max(0.5, person.median * Math.exp(person.spread * normal))).toFixed(2);
+  // These people pay in an hour as often as others in weeks, and nobody pays them a salary. With usual amounts, 84% of the
+  // transfers were refused for lack of money. So most amounts are a twentieth, and one in fifty is a usual one
+  const share = Math.random() < 0.02 ? 1 : 0.05;
+  return Math.min(4999, Math.max(0.5, share * person.median * Math.exp(person.spread * normal))).toFixed(2);
 }
 function order(index, target, body) {
   const person = people[index];
