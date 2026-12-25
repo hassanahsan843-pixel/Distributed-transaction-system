@@ -14,7 +14,7 @@ from confluent_kafka import Consumer, Message, Producer
 from confluent_kafka.admin import AdminClient, NewTopic  # type: ignore[attr-defined]
 from dtps_kit import consumer as consumer_module
 from dtps_kit.consumer import Envelope, EventConsumer, PermanentError, Subscription, headers_of, is_outage, process
-from dtps_kit.db import Database
+from dtps_kit.db import BACKGROUND, PATIENCE, Database
 from dtps_kit.events import Event, InvalidEvent, publish
 from dtps_kit.ids import encode, new_id
 from dtps_kit.relay import (
@@ -31,6 +31,7 @@ from dtps_kit.relay import (
 from psycopg import sql
 from sqlalchemy import text
 from sqlalchemy.exc import DBAPIError
+from sqlalchemy.exc import TimeoutError as NoFreeConnection
 from sqlalchemy.ext.asyncio import AsyncConnection
 
 pytestmark = pytest.mark.docker
@@ -55,6 +56,23 @@ async def database() -> AsyncIterator[Database]:
     await database.close()
     with psycopg.connect(URL, autocommit=True) as admin:
         admin.execute(sql.SQL("DROP DATABASE {} WITH (FORCE)").format(sql.Identifier(name)))
+
+
+async def test_background_work_waits_for_a_connection_and_a_person_does_not(database: Database) -> None:
+    """In a cluster on a slow machine, 834 workflows stopped because others had all connections for 2 seconds."""
+
+    async def work(_: int) -> None:
+        async with database.transaction() as connection:
+            await connection.execute(text("SELECT pg_sleep(1)"))
+
+    # Four rounds of a second for the five connections of the pool
+    waited = await asyncio.gather(*map(work, range(20)), return_exceptions=True)
+    assert any(isinstance(result, NoFreeConnection) for result in waited)
+    token = PATIENCE.set(BACKGROUND)
+    try:
+        await asyncio.gather(*map(work, range(20)))
+    finally:
+        PATIENCE.reset(token)
 
 
 def event(account: uuid.UUID, version: int = 1) -> Event:

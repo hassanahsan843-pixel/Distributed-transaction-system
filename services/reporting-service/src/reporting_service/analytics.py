@@ -123,7 +123,8 @@ class Analytics:
                 )
             PROBLEMS.labels(name).set(found[name])
         if any(found.values()):
-            log.error("analytics data is suspect", extra={"count": sum(found.values())})
+            names = ", ".join(name for name, problems in found.items() if problems)
+            log.error("analytics data is suspect", extra={"count": sum(found.values()), "code": names})
         return found
 
     # Questions

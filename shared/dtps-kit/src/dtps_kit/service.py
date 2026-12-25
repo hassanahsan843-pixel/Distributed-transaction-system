@@ -22,7 +22,7 @@ from sqlalchemy import text
 from dtps_kit import failpoints, logs, tracing
 from dtps_kit.auth import KeySource, RemoteKeys, Security
 from dtps_kit.consumer import EventConsumer, Handler, Subscription
-from dtps_kit.db import Database
+from dtps_kit.db import BACKGROUND, PATIENCE, Database
 from dtps_kit.events import load_schemas
 from dtps_kit.http import ServiceClient, ServiceTokens
 from dtps_kit.ratelimit import RateLimiter
@@ -152,6 +152,7 @@ class Service:
         stop = asyncio.Event()
         for number in (signal.SIGTERM, signal.SIGINT):
             asyncio.get_running_loop().add_signal_handler(number, stop.set)
+        PATIENCE.set(BACKGROUND)
         resources = Resources(self.name, settings)
         try:
             self.configure(resources)

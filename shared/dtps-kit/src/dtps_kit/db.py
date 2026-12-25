@@ -2,8 +2,10 @@
 
 import asyncio
 import random
+import time
 from collections.abc import AsyncIterator, Awaitable, Callable, Sequence
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from typing import Any
 
 from prometheus_client import Counter, Gauge
@@ -14,6 +16,10 @@ from sqlalchemy.ext.asyncio import AsyncConnection, create_async_engine
 
 from dtps_kit.context import in_transaction
 
+# How long a unit of work waits for a free connection. A person gets an answer soon, even if it is 503. Work in the
+# background waits: giving up would only put it back into the queue, which needs a connection too. Half of a lease
+PATIENCE: ContextVar[float] = ContextVar("patience", default=2.0)
+BACKGROUND = 15.0
 RETRYABLE = frozenset({"40P01", "40001", "55P03"})  # deadlock, serialisation failure, lock timeout
 
 
@@ -68,7 +74,7 @@ class Database:
         if in_transaction.get():
             raise RuntimeError("a unit of work is already open")
         try:
-            async with self.engine.connect() as connection:
+            async with self._connect() as connection:
                 token = in_transaction.set(True)
                 try:
                     async with connection.begin():
@@ -81,6 +87,23 @@ class Database:
         except DBAPIError as error:
             count_error(error)
             raise
+
+    @asynccontextmanager
+    async def _connect(self) -> AsyncIterator[AsyncConnection]:
+        ends = time.monotonic() + PATIENCE.get()
+        while True:
+            connection = self.engine.connect()
+            try:
+                await connection.start()
+                break
+            except NoFreeConnection:
+                if time.monotonic() >= ends:
+                    raise
+        try:
+            yield connection
+        finally:
+            # Also when the task is cancelled, or the pool would lose the connection
+            await asyncio.shield(asyncio.create_task(connection.close()))
 
     async def run[T](self, work: Callable[[AsyncConnection], Awaitable[T]], attempts: int = 3) -> T:
         """Run a whole unit of work, repeating it when PostgreSQL reports a lost race."""

@@ -20,7 +20,7 @@ from typing import Any, Literal
 from uuid import UUID
 
 from dtps_kit.context import set_correlation_id
-from dtps_kit.db import Database, execute, fetch_all, fetch_one
+from dtps_kit.db import BACKGROUND, PATIENCE, Database, execute, fetch_all, fetch_one
 from dtps_kit.failpoints import failpoint
 from dtps_kit.http import Refused, ServiceClient, UnknownOutcome
 from dtps_kit.ids import decode, encode
@@ -555,6 +555,7 @@ class Worker:
                 await self._orchestrator.postpone(saga, "unexpected error")
 
     async def run(self, stop: asyncio.Event) -> None:
+        PATIENCE.set(BACKGROUND)  # Also inside the API, where it is a task of its own
         running: set[asyncio.Task[None]] = set()
         stopping = asyncio.create_task(stop.wait())
         try:

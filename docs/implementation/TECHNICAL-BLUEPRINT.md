@@ -2017,6 +2017,8 @@ PostgreSQL allows 200 connections locally. Each process has a fixed pool:
 | Consumers, relays and schedulers | 20 | 2 | 40 |
 | Operations and reserve | – | – | 41 |
 
+A request waits at most 2 seconds for a free connection of its process and then gets 503. Work in the background waits up to 15 seconds, half of a lease, because giving up would only put it back into the queue.
+
 HPA maximums must respect this budget. PgBouncer is added if more replicas are needed; the relay and scheduler keep direct connections because they use session advisory locks.
 
 ### 13.5 Release and rollback

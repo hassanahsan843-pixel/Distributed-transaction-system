@@ -151,7 +151,7 @@ if [ "$what" = scale ]; then
 fi
 echo "warnings and errors of the pods that still exist:"
 k logs -l dtps/service --tail=-1 --max-log-requests=80 2>/dev/null |
-  sed -nE 's/.*"level": "(WARNING|ERROR|CRITICAL)".*"service": "([^"]+)".*"event": "([^"]*)".*/\1 \2: \3/p' | sort | uniq -c | sort -rn | head -20 || true
+  sed -nE 's/.*"level": "(WARNING|ERROR|CRITICAL)".*"service": "([^"]+)".*"event": "([^"]*)"(.*"(error_type|code)": "([^"]*)")?.*/\1 \2: \3 \6/p' | sort | uniq -c | sort -rn | head -20 || true
 # A server that the kernel ends comes back by itself, and nobody would hear of it
 ended_by_kernel=$(scripts/cluster.sh kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].lastState.terminated.reason}{"\n"}{end}' | grep OOMKilled || true)
 [ -z "$ended_by_kernel" ] || { ok=0; echo "WITHOUT ENOUGH MEMORY: $ended_by_kernel"; }
