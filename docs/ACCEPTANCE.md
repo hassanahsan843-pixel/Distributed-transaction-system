@@ -20,7 +20,7 @@ The 19 acceptance criteria of the [specification](srs/SRS.md) and what proves ea
 | AC-14 | Open | [Throughput](performance-reports/2026-12-25-throughput.md) and [load shapes](performance-reports/2026-12-25-load-shapes.md). The load of three hours is not in them yet |
 | AC-15 | Met | [The faults](performance-reports/2026-12-25-faults.md) FS-01 to FS-08 and FS-10, and `pods` in [Kubernetes](performance-reports/2026-12-25-kubernetes.md) for FS-09 |
 | AC-16 | Met | `test_dashboards_are_there_and_every_question_is_valid` in `tests/e2e/test_analytics.py`, `test_faults_raise_alerts_that_reach_a_person` in `tests/recovery/test_alerts.py` |
-| AC-17 | Open | [Kubernetes](performance-reports/2026-12-25-kubernetes.md) |
+| AC-17 | Met | [Kubernetes](performance-reports/2026-12-25-kubernetes.md): the tests `scale`, `release` and `rollback` |
 | AC-18 | Open | The test `rollback` in [Kubernetes](performance-reports/2026-12-25-kubernetes.md). The workflow `Release` has never run, because it needs a tag |
 | AC-19 | Met | This page, and the links in the README, which `tools/spec-check` follows |
 
