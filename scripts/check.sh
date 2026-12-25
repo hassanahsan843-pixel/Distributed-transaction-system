@@ -9,7 +9,7 @@ compose=(docker compose --env-file infrastructure/docker/images.env -f tools/too
 groups=("$@")
 all=$#
 [ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" services/notification-service services/reporting-service services/risk-service tests/money/test_reconciliation.py tests/money/test_reviews.py tests/money/test_transfers.py tests/money/test_crashes.py "tests/money/test_model.py tests/money/test_approvals.py" "tests/security shared" "tools/spec-check")
-[ "${groups[*]}" = lint ] || "${compose[@]}" up -d --wait postgres kafka redis >/dev/null 2>&1 || exit 1
+[ "${groups[*]}" = lint ] || started=$("${compose[@]}" up -d --wait postgres kafka redis 2>&1) || { echo "the servers of the tests did not start:"; tail -5 <<<"$started"; exit 1; }
 
 logs=$(mktemp -d)
 git ls-files -z --cached --others --exclude-standard | xargs -0 ls -d 2>/dev/null | tar -cf "$logs/source.tar" -T -
