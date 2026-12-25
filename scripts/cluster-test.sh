@@ -78,7 +78,10 @@ inside "python tools/simulator/live.py rules off && python tools/simulator/live.
 k exec -i tester -c k6 -- sh -c 'cat > /work/workload.js' <tools/simulator/workload.js
 label="$what-$(date +%m%d%H%M%S)"
 time=0.8; [ -z "$new" ] || time=1.2 # of 10 minutes
-rate=${RATE:-0.03}; [ "$what" != scale ] || rate=0.06 # of 500 per second
+rate=0.03; [ "$what" != scale ] || rate=0.06 # of 500 per second
+# A rollback starts more than 50 processes on the 4 processors that also carry the load. At 15 per second, slow machines
+# refused up to 1% of the requests meanwhile
+[ -z "$new" ] || rate=0.02
 k exec tester -c k6 -- k6 run --quiet -e PROFILE=constant -e SCALE=$rate -e TIME=$time -e LABEL="$label" /work/workload.js & load=$!
 # Pods that go take their logs with them, so this looks while they exist: connections of the database, and what failed
 watching() {
@@ -106,6 +109,7 @@ case $what in
   rollback)
     if PATIENCE=100s scripts/cluster.sh deploy broken; then ok=0; echo "the broken release was accepted"; fi
     case $(version) in *:local) ;; *) ok=0; echo "the broken version is still wanted" ;; esac
+    k get replicasets -l app=transaction -o jsonpath='{.items[*].spec.template.spec.containers[0].image}' | grep ":broken" >/dev/null || { ok=0; echo "INVALID: the broken version was never started"; }
     ;;
   scale)
     most=0

@@ -23,7 +23,8 @@ image() { sed -n "s/^$1=//p" infrastructure/docker/images.env; }
 environment() { cat "$folder/$name.environment" 2>/dev/null || echo staging; }
 
 # The versions of all other images, in the form that the charts read
-{ echo "images:"; sed -n 's/^\([A-Z0-9_]*\)=\(.*\)$/  \1: "\2"/p' infrastructure/docker/images.env; } > "$folder/images.yaml"
+{ echo "images:"; sed -n 's/^\([A-Z0-9_]*\)=\(.*\)$/  \1: "\2"/p' infrastructure/docker/images.env; } > "$folder/images.$$"
+mv -f "$folder/images.$$" "$folder/images.yaml" # in one step, because another call may read it at this moment
 
 chart() { # release, namespace, further arguments
   local release=$1 space=$2; shift 2
