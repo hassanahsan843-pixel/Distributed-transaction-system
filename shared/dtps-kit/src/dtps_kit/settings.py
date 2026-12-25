@@ -23,6 +23,8 @@ class Settings(BaseSettings):
     model_config = SettingsConfigDict(
         env_prefix="DTPS_",
         extra="ignore",
+        # Otherwise the error message of a wrong setting prints all of them, passwords too
+        hide_input_in_errors=True,
         # One file for each secret, for example `dtps_database_url`. Variables take priority
         secrets_dir=os.environ.get("DTPS_SECRETS_DIR"),
     )

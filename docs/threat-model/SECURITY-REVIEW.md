@@ -20,7 +20,7 @@ All of these run in GitHub Actions. *Checks* runs on every change ([run 51761096
 | T-05 false events | A service cannot write to the topic of another one; invalid events become dead letters | `shared/dtps-kit/tests/test_access.py`, `tests/kubernetes/access.py`, `tests/e2e/test_events.py` |
 | T-06 denied actions | Every action is recorded, and a changed record breaks the chain | `services/reporting-service/tests` |
 | T-07 data of others | Each public route with an object of another customer answers 404 | `tests/e2e/test_security.py` |
-| T-08 secrets in logs and traces | Names, addresses, passwords and tokens of a complete flow are searched for in Loki and Tempo | `tests/e2e/test_security.py` |
+| T-08 secrets in logs and traces | Names, addresses, passwords and tokens of a complete flow are searched for in Loki and Tempo. The error about a wrong setting showed a part of all settings, found while testing the production-like cluster and corrected | `tests/e2e/test_security.py`, `test_basics.py` of the kit |
 | T-09 searching for accounts | Limit for lookups, and only a masked name in the answer | `services/account-service/tests` |
 | T-10 overload | Large requests are refused; [spike and ramp](../performance-reports/) | `tests/e2e/test_security.py`, workflow *Stress* |
 | T-11 poisoned events | Later events are still processed | `shared/dtps-kit/tests/test_messaging.py` |

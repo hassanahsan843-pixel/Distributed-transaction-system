@@ -12,7 +12,9 @@ from dtps_kit.db import Database, count_error
 from dtps_kit.events import Event, InvalidEvent, topic_for, validate
 from dtps_kit.ids import decode, encode, new_id
 from dtps_kit.logs import JsonFormatter
+from dtps_kit.settings import Settings
 from prometheus_client import REGISTRY
+from pydantic import ValidationError
 from sqlalchemy.exc import DBAPIError
 
 
@@ -126,3 +128,12 @@ async def test_a_lost_database_is_counted_and_refused_data_is_not() -> None:
         original.sqlstate = state  # type: ignore[attr-defined]
         count_error(DBAPIError("", None, original))
         assert {k: count(k) - earlier[k] for k in kinds} == {k: float(k == kind) for k in kinds}, state
+
+
+@pytest.mark.parametrize("wrong", [{"environment": "production-like", "failpoint": "any"}, {"pool_size": "many"}])
+def test_an_error_about_settings_shows_no_secrets(wrong: dict[str, str]) -> None:
+    values = {"environment": "ci", "database_url": "s3cret-a", "client_secret": "s3cret-b"} | wrong
+    with pytest.raises(ValidationError) as caught:
+        Settings.model_validate(values)
+    assert "s3cret" not in str(caught.value)
+    assert "input_value" not in str(caught.value)
