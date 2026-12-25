@@ -57,7 +57,7 @@ scripts/cluster.sh down
 
 ## Proof from a clean checkout
 
-The workflow `Demonstration` runs points 1 to 17 on a new machine of GitHub with the commands of this page, one after the other on one system. A browser takes the place of the person who looks at the pages. `Cluster` does the same for points 18 and 19, with a cluster for each.
+The workflow `Demonstration` runs points 1 to 17 on a new machine of GitHub with the commands of this page, one after the other on one system. A browser takes the place of the person who looks at the pages. On 2026-12-25 all 17 passed in one run of 45 minutes ([the run](https://github.com/hassanahsan843-pixel/Distributed-transaction-system/actions/runs/51778516141)). `Cluster` does the same for points 18 and 19, with a cluster for each.
 
 ## What this does not show
 
