@@ -262,7 +262,9 @@ async def settle(label: str) -> None:
 
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=60) as http:
         await reset_limits()
+        began = time.monotonic()
         finance = await employee(http, await administrator(http), "FINANCE")
+        print(f"a new person confirmed the address and signed in after {time.monotonic() - began:.0f} s")
         run = await reconciliation(finance)
     print("reconciliation:", json.dumps(run))
     if left or violations or not agree or run.get("status") != "PASSED":

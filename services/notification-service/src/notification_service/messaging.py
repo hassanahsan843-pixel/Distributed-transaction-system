@@ -33,4 +33,5 @@ SUBSCRIPTION = Subscription(
     ["dtps.transaction.events.v1", "dtps.account.events.v1", "dtps.identity.events.v1"],
     dict.fromkeys(EVENTS, tell),
     patient=False,
+    together=100,
 )

@@ -175,6 +175,15 @@ async def test_old_events_send_no_email(app: App) -> None:
 
 
 @pytest.mark.docker
+async def test_an_email_with_a_link_does_not_wait_behind_others(app: App) -> None:
+    await app.running.receive(*(transfer("completed") for _ in range(30)))
+    await app.running.receive(example("user.action_token_requested", user_id=encode("usr", ANA)))
+    assert await app.cases.deliver(links=True) == 1
+    assert [m["Subject"] for m in app.mailer.sent] == ["DTPS: Confirm your address"]
+    assert await app.cases.deliver(limit=100) == 60
+
+
+@pytest.mark.docker
 async def test_link_is_only_in_the_email(app: App) -> None:
     wanted = example("user.action_token_requested", user_id=encode("usr", ANA), purpose="VERIFY_EMAIL")
     await app.running.receive(wanted)

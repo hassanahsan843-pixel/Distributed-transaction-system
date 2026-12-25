@@ -103,21 +103,22 @@ class Notifications:
 
     # Delivery. An email can arrive twice if the process dies right after sending. It then has the same Message-ID
 
-    async def _claim(self, limit: int) -> Sequence[Row[Any]]:
+    async def _claim(self, limit: int, links: bool) -> Sequence[Row[Any]]:
         """Takes due emails for two minutes. If this process dies, another one takes them afterwards."""
         async with self._db.transaction() as connection:
             return await fetch_all(
                 connection,
-                """UPDATE notifications SET attempts = attempts + 1, next_attempt_at = now() + interval '2 minutes'
+                f"""UPDATE notifications SET attempts = attempts + 1, next_attempt_at = now() + interval '2 minutes'
                     WHERE id IN (SELECT id FROM notifications WHERE status = 'PENDING' AND next_attempt_at <= now()
+                                    {"AND template IN ('verify_email','reset_password')" if links else ""}
                                   ORDER BY next_attempt_at LIMIT :limit FOR UPDATE SKIP LOCKED)
-                RETURNING *""",
+                RETURNING *""",  # noqa: S608  constant text
                 limit=limit,
             )
 
-    async def deliver(self, limit: int = 20) -> int:
-        """Sends due emails. Returns how many were tried."""
-        rows = await self._claim(limit)
+    async def deliver(self, limit: int = 20, links: bool = False) -> int:
+        """Sends due emails, all kinds or only those with a link. Returns how many were tried."""
+        rows = await self._claim(limit, links)
         await asyncio.gather(*(self._deliver(row) for row in rows))
         return len(rows)
 

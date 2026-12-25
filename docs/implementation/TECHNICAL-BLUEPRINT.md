@@ -911,6 +911,14 @@ CREATE TABLE delivery_attempts (
 );
 ```
 
+A person waits for an email with a link: to confirm an address, or to set a new password. These have a sender of their own, so thousands of messages about transfers do not hold them up.
+
+```sql
+-- db: notification_db (0002)
+CREATE INDEX notifications_links_idx ON notifications (next_attempt_at)
+    WHERE status = 'PENDING' AND template IN ('verify_email','reset_password');
+```
+
 ### 3.9 Reporting and audit
 
 ```sql
