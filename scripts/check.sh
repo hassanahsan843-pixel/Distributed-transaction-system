@@ -7,6 +7,7 @@ cd "$(dirname "$0")/.."
 export MSYS_NO_PATHCONV=1
 compose=(docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml)
 groups=("$@")
+all=$#
 [ ${#groups[@]} -gt 0 ] || groups=(lint "services/identity-service" "services/account-service services/ledger-service" services/notification-service services/reporting-service services/risk-service tests/money/test_reconciliation.py tests/money/test_reviews.py tests/money/test_transfers.py tests/money/test_crashes.py "tests/money/test_model.py tests/money/test_approvals.py" "tests/security shared" "tools/spec-check")
 [ "${groups[*]}" = lint ] || "${compose[@]}" up -d --wait postgres kafka redis >/dev/null 2>&1 || exit 1
 
@@ -31,7 +32,12 @@ for i in "${!groups[@]}"; do run "${groups[$i]}" >"$logs/$i" 2>&1 & pids+=($!); 
 failed=0
 for i in "${!pids[@]}"; do
   wait "${pids[$i]}" || failed=1
-  echo "== ${groups[$i]}"; cat "$logs/$i"
+  echo "== ${groups[$i]}"; grep -vE "^(un)?used route: " "$logs/$i"
 done
+if [ "$all" = 0 ]; then
+  never=$(cat "$logs"/[0-9]* | sed -n 's/^unused route: //p' | sort -u | grep -vxFf <(cat "$logs"/[0-9]* | sed -n 's/^used route: //p' | sort -u))
+  echo "== changing routes: $(cat "$logs"/[0-9]* | grep '^used route: ' | sort -u | wc -l) used by the tests"
+  [ -z "$never" ] || { failed=1; echo "USED BY NO TEST, so nobody knows whether they write an audit record:"; echo "$never"; }
+fi
 rm -rf "$logs"
 exit $failed
