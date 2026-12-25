@@ -38,7 +38,7 @@ def key() -> dict[str, str]:
     return {"Idempotency-Key": uuid.uuid4().hex}
 
 
-async def objects(attacker: Person, finance: Person) -> dict[str, Any]:
+async def objects(attacker: Person, finance: Person, admin: Person) -> dict[str, Any]:
     """One of each thing that has an identifier. The attacker, who has every role, may open all of them."""
     a = await funded_account(attacker, finance, "1000.00")
     b, spare = await funded_account(attacker, finance, "10.00"), await funded_account(attacker, finance, "0.00")
@@ -53,7 +53,7 @@ async def objects(attacker: Person, finance: Person) -> dict[str, Any]:
     runs = (await attacker.get("/api/v1/admin/reconciliation")).json()["items"]
     limits = {"per_transfer_limit": "20000.00", "daily_limit": "50000.00", "reason": "Attack scan"}
     version = {"If-Match": (await attacker.get(f"/api/v1/accounts/{b}")).headers["etag"]}
-    asked = await finance.post(f"/api/v1/admin/accounts/{b}/limits", limits, **version)
+    asked = await admin.post(f"/api/v1/admin/accounts/{b}/limits", limits, **version)
     assert asked.status_code in {200, 202}, asked.text
     body = {
         "account_id": b,
@@ -62,7 +62,8 @@ async def objects(attacker: Person, finance: Person) -> dict[str, Any]:
         "currency": "USD",
         "reason": "Attack scan",
     }
-    await finance.post("/api/v1/adjustments", body, **key())
+    adjustment = await finance.post("/api/v1/adjustments", body, **key())
+    assert adjustment.status_code == 202, adjustment.text
 
     async def message() -> Any:
         items = (await attacker.get("/api/v1/notifications")).json()["items"]
@@ -169,7 +170,7 @@ async def main(folder: Path) -> None:
         answer = await http.put(f"{path}/roles", json=body, headers=admin.headers | version)
         assert answer.status_code == 200, answer.text
         assert (await attacker.login()).status_code == 200
-        known = await objects(attacker, await employee(http, admin, "FINANCE"))
+        known = await objects(attacker, await employee(http, admin, "FINANCE"), admin)
         known |= {
             "user_id": victim.id,
             "owner_id": attacker.id,
