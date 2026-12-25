@@ -152,7 +152,7 @@ spec:
     - name: tester
       image: dtps-dev:local
       command: [sleep, infinity]
-      env: [{ name: DTPS_ORIGIN, value: "https://localhost:8443" }, { name: PYTHONPATH, value: "/source/tests:/source/tools/invariant-checker" }, { name: HOME, value: /tmp }]
+      env: [{ name: DTPS_ORIGIN, value: "https://localhost:8443" }, { name: PYTHONPATH, value: "/source/tests:/source/tools/invariant-checker:/source/shared/dtps-kit/src" }, { name: HOME, value: /tmp }]
       resources: { limits: { memory: 1Gi } }
       securityContext: { allowPrivilegeEscalation: false, capabilities: { drop: [ALL] } }
       volumeMounts: [{ name: work, mountPath: /work }, { name: source, mountPath: /source }, { name: secrets, mountPath: /secrets }]

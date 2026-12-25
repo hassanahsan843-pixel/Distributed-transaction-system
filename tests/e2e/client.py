@@ -13,7 +13,6 @@ from typing import Any
 
 import httpx
 import psycopg
-from dtps_kit.settings import kafka_connection
 from invariants import check_reporting
 from redis.asyncio import Redis
 
@@ -35,7 +34,8 @@ def kafka() -> dict[str, str]:
     if not file.exists():
         return {"bootstrap.servers": "kafka:9092"}
     password = json.loads(file.read_text("utf-8"))["admin"]
-    return kafka_connection("kafka:9094", "admin", password) | {"sasl.mechanism": "PLAIN"}
+    login = {"sasl.mechanism": "PLAIN", "sasl.username": "admin", "sasl.password": password}
+    return {"bootstrap.servers": "kafka:9094", "security.protocol": "SASL_PLAINTEXT"} | login
 
 
 async def reset_limits() -> None:
