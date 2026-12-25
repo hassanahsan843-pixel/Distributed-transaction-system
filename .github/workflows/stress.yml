@@ -32,6 +32,7 @@ jobs:
           retry  0.12  0.6   60   18 new ones per second, many of them repeated
           hot    0.16  0.6   60   24 per second, half of them to 10 accounts
           soak   0.13  0.75  260  20 per second for 3 hours
+          soak1  0.13  0.3   110  the same for 72 minutes
           END
           python3 - <<'END' | tee -a "$GITHUB_OUTPUT"
           import json, os, re
@@ -49,7 +50,7 @@ jobs:
       fail-fast: false
       matrix: { include: "${{ fromJSON(needs.choose.outputs.shapes) }}" }
     env:
-      SHAPE: ${{ matrix.shape }}
+      SHAPE: ${{ matrix.shape == 'soak1' && 'soak' || matrix.shape }}
       SCALE: ${{ matrix.scale }}
       TIME: ${{ matrix.time }}
     steps:
@@ -58,11 +59,28 @@ jobs:
       - run: docker compose --profile core up -d --wait
       - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
       - run: scripts/simulate.sh seed 400
+      - name: Let the database count what its statements cost
+        run: |
+          pg() { docker compose exec -T postgres psql -U postgres -qAt "$@"; }
+          pg -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" -c "ALTER SYSTEM SET track_io_timing = on"
+          docker compose restart postgres && docker compose up -d --wait
+          pg -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
       # Warm caches and connections would otherwise be measured as a part of the shape
       - run: scripts/simulate.sh load constant 0.03 0.1
       - name: Load
         run: |
           (while sleep 60; do echo "== $(date -u +%T)"; docker stats --no-stream --format '{{.Name}} {{.CPUPerc}} {{.MemUsage}}' | sort; done) > /tmp/stats.txt &
+          # The most expensive statements of each ten minutes
+          (while sleep 600; do echo "== $(date -u +%T)"
+            docker compose exec -T postgres psql -U postgres -c "
+              SELECT datname AS db, calls, round(total_exec_time) AS ms, round(mean_exec_time::numeric, 2) AS mean_ms,
+                     round((shared_blk_read_time + shared_blk_write_time)::numeric) AS disk_ms, shared_blks_hit / calls AS hit,
+                     shared_blks_read / calls AS read, left(regexp_replace(query, '\s+', ' ', 'g'), 110) AS query
+                FROM pg_stat_statements s JOIN pg_database d ON d.oid = s.dbid ORDER BY total_exec_time DESC LIMIT 14" \
+              -c "SELECT datname, pg_size_pretty(pg_database_size(datname)) AS size, blks_read, blks_hit, temp_bytes FROM pg_stat_database WHERE datname NOT LIKE 'template%'" \
+              -c "SELECT pg_stat_statements_reset() IS NOT NULL AS begins_again"
+            cat /proc/loadavg; grep -E " (sd[a-z]|nvme0n1) " /proc/diskstats
+          done) > /tmp/statements.txt 2>&1 &
           scripts/simulate.sh load "$SHAPE" "$SCALE" "$TIME"
       - name: How it went over time
         if: always()
@@ -85,6 +103,9 @@ jobs:
         if: always()
         run: |
           docker compose exec -T reporting python -c "import json, urllib.request as r; [print(m['Created'], m['Subject']) for m in json.load(r.urlopen('http://mail:8025/api/v1/search?query=to:operators@dtps.local&limit=200'))['messages']]"
+      - name: The most expensive statements
+        if: always()
+        run: cat /tmp/statements.txt
       - name: Processors and memory
         if: always()
         run: |
