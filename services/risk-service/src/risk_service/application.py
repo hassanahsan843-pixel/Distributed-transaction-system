@@ -61,38 +61,69 @@ async def load_past(connection: AsyncConnection, transfer: Transfer) -> Past:
     row = (
         await execute(
             connection,
-            """SELECT count(*) FILTER (WHERE outgoing AND recent) AS sent_1h,
-                      count(*) FILTER (WHERE outgoing AND today) AS sent_24h,
-                      count(*) FILTER (WHERE outgoing AND recent AND status = 'REJECTED') AS refused_1h,
-                      coalesce(sum(cents) FILTER (WHERE outgoing AND recent AND NOT refused), 0) AS value_1h,
-                      coalesce(sum(cents) FILTER (WHERE outgoing AND today AND NOT refused), 0) AS value_24h,
-                      count(*) FILTER (WHERE outgoing AND settled AND this_month) AS paid_30d,
-                      coalesce(sum(cents) FILTER (WHERE outgoing AND settled AND this_month), 0) AS paid_value_30d,
-                      coalesce(sum(cents * cents) FILTER (WHERE outgoing AND settled AND this_month), 0)
-                              AS paid_squares_30d,
-                      count(*) FILTER (WHERE outgoing AND settled) AS paid_year,
-                      count(*) FILTER (WHERE outgoing AND settled AND extract(hour FROM created_at AT TIME ZONE 'UTC')
-                              = extract(hour FROM CAST(:at AS timestamptz) AT TIME ZONE 'UTC')) AS paid_same_hour,
-                      coalesce(bool_or(outgoing AND settled AND destination_account_id = :destination),
-                               false) AS known_recipient,
-                      coalesce(sum(cents) FILTER (WHERE NOT outgoing AND recent AND settled), 0) AS received_1h,
+            """WITH now AS (SELECT CAST(:at AS timestamptz) AS at,
+                             date_trunc('hour', CAST(:at AS timestamptz), 'UTC') AS hour),
+                 -- Single transfers: the last one to two hours, and the hour in which each longer period begins
+                 edges AS (
+                    SELECT kind, since, until FROM now, LATERAL (VALUES
+                        ('ALL', hour - interval '1 hour', at),
+                        ('DAY', at - interval '24 hours' + interval '1 microsecond', hour - interval '23 hours'),
+                        ('MONTH', at - interval '720 hours' + interval '1 microsecond', hour - interval '719 hours'),
+                        ('YEAR', at - interval '8760 hours' + interval '1 microsecond', hour - interval '8759 hours')
+                    ) AS e (kind, since, until)),
+                 parts AS (
+                    SELECT kind, created_at AS start, 1 AS sent, status = 'REJECTED' AS rejected,
+                           CASE WHEN status IN ('REJECTED','FAILED','CANCELLED','EXPIRED') THEN 0
+                                ELSE cents END AS value,
+                           settled AS paid, settled * cents AS paid_value, settled * cents * cents AS paid_squares
+                      FROM edges, LATERAL (
+                           SELECT created_at, status, round(amount * 100) AS cents,
+                                  CAST(status IN ('POSTED','COMPLETED','REVERSED') AS integer) AS settled
+                             FROM risk_transactions
+                            WHERE source_account_id = :source AND transaction_id <> :id
+                              AND created_at >= edges.since AND created_at < edges.until) AS t
+                    UNION ALL
+                    SELECT 'ALL', h.hour, sent, false, value, paid, paid_value, paid_squares
+                      FROM risk_sent_hours h, now
+                     WHERE account_id = :source AND h.hour > at - interval '8760 hours'
+                       AND h.hour < now.hour - interval '1 hour')
+               SELECT coalesce(sum(sent) FILTER (WHERE last_hour), 0) AS sent_1h,
+                      coalesce(sum(sent) FILTER (WHERE last_day), 0) AS sent_24h,
+                      count(*) FILTER (WHERE last_hour AND rejected) AS refused_1h,
+                      coalesce(sum(value) FILTER (WHERE last_hour), 0) AS value_1h,
+                      coalesce(sum(value) FILTER (WHERE last_day), 0) AS value_24h,
+                      coalesce(sum(paid) FILTER (WHERE last_month), 0) AS paid_30d,
+                      coalesce(sum(paid_value) FILTER (WHERE last_month), 0) AS paid_value_30d,
+                      coalesce(sum(paid_squares) FILTER (WHERE last_month), 0) AS paid_squares_30d,
+                      coalesce(sum(paid) FILTER (WHERE last_year), 0) AS paid_year,
+                      coalesce(sum(paid) FILTER (WHERE last_year AND extract(hour FROM start AT TIME ZONE 'UTC')
+                              = extract(hour FROM CAST(:at AS timestamptz) AT TIME ZONE 'UTC')), 0) AS paid_same_hour,
+                      EXISTS (SELECT 1 FROM risk_transactions
+                               WHERE source_account_id = :source AND destination_account_id = :destination
+                                 AND transaction_id <> :id AND created_at < :at
+                                 AND created_at > :at - interval '8760 hours'
+                                 AND status IN ('POSTED','COMPLETED','REVERSED')) AS known_recipient,
+                      (SELECT coalesce(sum(round(amount * 100)), 0) FROM risk_transactions
+                        WHERE destination_account_id = :source AND source_account_id <> :source
+                          AND transaction_id <> :id AND created_at < :at AND created_at > :at - interval '1 hour'
+                          AND status IN ('POSTED','COMPLETED','REVERSED')) AS received_1h,
                       (SELECT count(DISTINCT source_account_id) FROM risk_transactions
                         WHERE destination_account_id = :destination AND transaction_id <> :id AND created_at < :at
                           AND created_at > :at - interval '24 hours'
                           AND status IN ('POSTED','COMPLETED','REVERSED')) AS senders_24h,
-                      max(created_at) AS last_activity,
+                      greatest(
+                          (SELECT max(created_at) FROM risk_transactions
+                            WHERE source_account_id = :source AND transaction_id <> :id AND created_at < :at
+                              AND created_at > :at - interval '8760 hours'),
+                          (SELECT max(created_at) FROM risk_transactions
+                            WHERE destination_account_id = :source AND transaction_id <> :id AND created_at < :at
+                              AND created_at > :at - interval '8760 hours')) AS last_activity,
                       (SELECT opened_at FROM risk_accounts WHERE account_id = :source) AS opened
-                 FROM (SELECT *, source_account_id = :source AS outgoing,
-                              round(amount * 100) AS cents,
-                              created_at > :at - interval '1 hour' AS recent,
-                              created_at > :at - interval '24 hours' AS today,
-                              created_at > :at - interval '30 days' AS this_month,
-                              status IN ('POSTED','COMPLETED','REVERSED') AS settled,
-                              status IN ('REJECTED','FAILED','CANCELLED','EXPIRED') AS refused
-                         FROM risk_transactions
-                        WHERE (source_account_id = :source OR destination_account_id = :source)
-                          AND transaction_id <> :id AND created_at < :at
-                          AND created_at > :at - interval '365 days') t""",
+                 FROM (SELECT parts.*, start > at - interval '1 hour' AS last_hour,
+                              start > at - interval '24 hours' AND kind IN ('ALL','DAY') AS last_day,
+                              start > at - interval '720 hours' AND kind IN ('ALL','MONTH') AS last_month,
+                              kind IN ('ALL','YEAR') AS last_year
+                         FROM parts, now) AS t""",
             id=transfer.id,
             source=transfer.source,
             destination=transfer.destination,
@@ -367,4 +398,5 @@ class Risk:
                           (SELECT transaction_id FROM risk_transactions WHERE created_at < :before LIMIT 1000)""",
                 before=datetime.now(UTC) - timedelta(days=400),
             )
+            await execute(connection, "DELETE FROM risk_sent_hours WHERE sent = 0")  # all of its transfers are gone
         return done.rowcount

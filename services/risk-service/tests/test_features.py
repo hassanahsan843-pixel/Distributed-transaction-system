@@ -6,6 +6,7 @@ from datetime import timedelta
 from decimal import Decimal
 
 import pytest
+from dtps_kit.db import fetch_all
 from dtps_kit.ids import new_id
 from risk_features import FEATURES, Stream, vector
 from risk_features import Transfer as Known
@@ -55,8 +56,26 @@ async def test_database_and_stream_agree(app: Running, seed: int) -> None:
         stream.add(Known(at, source, destination, cents, paid))
         await app.change(
             """INSERT INTO risk_transactions
-               VALUES (:id, 'TRANSFER', :source, :destination, :amount, :status, 1, :at)""",
-            id=transfer.id, source=source, destination=destination, amount=transfer.amount,
-            status="COMPLETED" if paid else "REJECTED", at=transfer.created_at,
+               VALUES (:id, 'TRANSFER', :source, :destination, :amount, 'PENDING', 1, :at)""",
+            id=transfer.id, source=source, destination=destination, amount=transfer.amount, at=transfer.created_at,
         )  # fmt: skip
+        for status in ("POSTED", "COMPLETED") if paid else ("REJECTED",):
+            await app.change(
+                "UPDATE risk_transactions SET status = :s WHERE transaction_id = :id", s=status, id=transfer.id
+            )
     assert compared > 100
+    # The sums equal what the migration would calculate from the single transfers, also after some are removed
+    await app.change("DELETE FROM risk_transactions WHERE amount < 5")
+    async with app.resources.db.transaction() as connection:
+        assert await fetch_all(connection, "SELECT 1 FROM risk_sent_hours WHERE sent > 0")
+        assert not await fetch_all(
+            connection,
+            """SELECT * FROM risk_sent_hours h FULL JOIN (
+                   SELECT source_account_id AS account_id, date_trunc('hour', created_at, 'UTC') AS hour,
+                          count(*) AS sent,
+                          sum(round(amount * 100)) FILTER (WHERE status = 'COMPLETED') AS value,
+                          sum(round(amount * 100) ^ 2) FILTER (WHERE status = 'COMPLETED') AS squares
+                     FROM risk_transactions GROUP BY 1, 2) t USING (account_id, hour)
+                WHERE (h.sent, h.value, h.paid_value, h.paid_squares) IS DISTINCT FROM
+                      (coalesce(t.sent, 0), coalesce(t.value, 0), coalesce(t.value, 0), coalesce(t.squares, 0))""",
+        )
