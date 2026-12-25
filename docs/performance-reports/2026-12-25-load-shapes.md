@@ -37,7 +37,21 @@ The first load of several hours did **not** pass. After 159,414 accepted transfe
 
 The simulated people were corrected too: many ran out of money (70,333 transfers completed, most others were refused for missing money), and their sessions ended. That is why this load is not compared with the later ones by its rates.
 
-LONG_LOADS
+### The second long load: slower with every hour
+
+Three hours with the corrections. It did **not** pass either. 203,371 transfers were accepted, 12,630 requests got 503, and 27,381 accepted transfers failed because another service did not answer in time. Half of the transfers took longer than 32 seconds. No rule was violated, and the reconciliation passed: the money was right, but the system was too slow.
+
+A load of 72 minutes with measurements inside the database showed what grows:
+
+| | After 10 minutes | After 30 minutes | After 70 minutes |
+|---|---|---|---|
+| The question for the past of an account, for each transfer | 1.5 ms | 8.7 ms | 20.6 ms |
+| Pages that it reads | 140 | 643 | 1,710 |
+
+- **The risk history added up every transfer of an account again for each new one.** All other expensive statements stayed about the same. The history is read from sums for each hour now. Measured alone, this was not clearly faster, so only a long load can show whether it is enough.
+- **The Kafka consumers kept too many waiting events in memory.** The reporting process was at its limit of 320 MB. With smaller queues it needs about 185 MB. The load of 72 minutes ran with this correction and passed: 86,395 accepted, 6 refused, half completed within 0.3 seconds.
+
+**Open:** the load of three hours with both corrections has not ended yet.
 
 ## What follows for operation
 
