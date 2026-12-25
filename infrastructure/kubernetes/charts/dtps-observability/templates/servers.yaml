@@ -82,7 +82,7 @@ metadata: { name: grafana-provider }
 data:
   provider.yaml: |
 {{ required "files.provider" $f.provider | indent 4 }}
-{{- range $name := list "collector" "prometheus" }}
+{{- range $name := concat (list "collector" "prometheus") (ternary (list "loki" "tempo" "grafana") list .Values.tests) }}
 ---
 apiVersion: v1
 kind: Service

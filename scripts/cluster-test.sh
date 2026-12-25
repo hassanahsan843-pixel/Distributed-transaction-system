@@ -19,7 +19,7 @@ scripts/cluster.sh tester; say "the tester is inside"
 
 if [ "$what" = e2e ]; then
   inside "python tests/kubernetes/access.py"
-  inside "pytest -p no:cacheprovider -q --tb=short -m e2e tests/e2e"
+  inside "DTPS_TEMPO=http://tempo:3200 pytest -p no:cacheprovider -q --tb=short -m e2e tests/e2e"
   exit
 fi
 

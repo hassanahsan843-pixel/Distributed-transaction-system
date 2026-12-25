@@ -1,3 +1,4 @@
+tests: false # lets the test pod of scripts/cluster.sh search in logs and traces
 images: {} # from infrastructure/docker/images.env, see scripts/cluster.sh
 # Everything whose numbers Prometheus collects: the name of a service for each pod by itself
 watched:

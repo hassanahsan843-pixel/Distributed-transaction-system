@@ -5,4 +5,5 @@ items:
   - { apiVersion: v1, kind: Namespace, metadata: { name: dtps-app, labels: { pod-security.kubernetes.io/enforce: restricted } } }
   - { apiVersion: v1, kind: Namespace, metadata: { name: dtps-data, labels: { pod-security.kubernetes.io/enforce: restricted } } }
   - { apiVersion: v1, kind: Namespace, metadata: { name: dtps-obs, labels: { pod-security.kubernetes.io/enforce: restricted } } }
-  - { apiVersion: v1, kind: Namespace, metadata: { name: dtps-ingress, labels: { pod-security.kubernetes.io/enforce: baseline } } }
+  # The only one that may take a port of its machine
+  - { apiVersion: v1, kind: Namespace, metadata: { name: dtps-ingress, labels: { pod-security.kubernetes.io/enforce: privileged } } }

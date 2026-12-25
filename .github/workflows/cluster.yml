@@ -15,14 +15,27 @@ concurrency:
   cancel-in-progress: true
 
 jobs:
+  # `cluster/pods-scale` runs two of the tests, and a name without any of them runs all
+  choose:
+    runs-on: ubuntu-24.04
+    outputs: { tests: "${{ steps.choose.outputs.tests }}" }
+    steps:
+      - id: choose
+        run: |
+          chosen=()
+          for t in e2e release rollback scale pods broker; do case $GITHUB_REF_NAME in cluster/*$t*) chosen+=("$t") ;; esac; done
+          [ ${#chosen[@]} -gt 0 ] || chosen=(e2e release rollback scale pods broker)
+          echo "tests=$(printf '"%s",' "${chosen[@]}" | sed 's/^/[/; s/,$/]/')" >> "$GITHUB_OUTPUT"
+
   cluster:
+    needs: choose
     name: ${{ matrix.test }}
     runs-on: ubuntu-24.04
     timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
-        test: [e2e, release, rollback, scale, pods, broker]
+        test: ${{ fromJson(needs.choose.outputs.tests) }}
     env: { TEST: "${{ matrix.test }}" }
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

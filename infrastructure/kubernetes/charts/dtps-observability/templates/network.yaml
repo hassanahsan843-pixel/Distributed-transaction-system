@@ -32,3 +32,12 @@ spec:
   podSelector: { matchLabels: { app: alertmanager } }
   policyTypes: [Egress]
   egress: [{ to: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-data } }, podSelector: { matchLabels: { app: mail } } }], ports: [{ port: 1025 }] }]
+{{- if .Values.tests }}
+---
+apiVersion: networking.k8s.io/v1
+kind: NetworkPolicy
+metadata: { name: tester }
+spec:
+  podSelector: { matchExpressions: [{ key: app, operator: In, values: [loki, tempo, prometheus, grafana] }] }
+  ingress: [{ from: [{ namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: dtps-app } }, podSelector: { matchLabels: { dtps/tester: "true" } } }], ports: [{ port: 3000 }, { port: 3100 }, { port: 3200 }, { port: 9090 }] }]
+{{- end }}

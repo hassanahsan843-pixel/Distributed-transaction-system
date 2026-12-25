@@ -1,0 +1,56 @@
+# A tag v1.2.3 releases the images that `main.yml` built, signed and tested for the same commit. Nothing is built again
+name: Release
+
+on:
+  push:
+    tags: ["v[0-9]+.[0-9]+.[0-9]+"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  REGISTRY: ghcr.io/${{ github.repository }}/
+  GH_TOKEN: ${{ github.token }}
+
+jobs:
+  production-like:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    # Waits here for a person, as soon as the environment `production` has reviewers in the settings of the repository
+    environment: production
+    permissions: { contents: write, packages: write, actions: read }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false, fetch-depth: 0 }
+      - name: Find the tested images of this commit
+        run: |
+          run=$(gh run list --workflow main.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
+          [ -n "$run" ] || { echo "the workflow Main has not passed for this commit"; exit 1; }
+          gh run download "$run" --name images --dir out
+      - uses: sigstore/cosign-installer@881c63bd87e38389154debd8331404ce7ca8a3ab # v4.1.4
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with: { registry: ghcr.io, username: "${{ github.actor }}", password: "${{ secrets.GITHUB_TOKEN }}" }
+      - run: scripts/cluster-tools.sh
+      - run: scripts/verify-images.sh out/images.yaml
+      - name: Install the version before, or this one if it is the first
+        run: |
+          set -a; . ./.images; set +a
+          mkdir -p before; before=$(gh release list --limit 1 --json tagName --jq '.[0].tagName')
+          if [ -n "$before" ]; then gh release download "$before" --pattern images.yaml --dir before; export DIGESTS=before/images.yaml; fi
+          scripts/cluster.sh up production-like
+        env: { DIGESTS: out/images.yaml, REGISTRY_LOGIN: "${{ github.actor }}:${{ secrets.GITHUB_TOKEN }}" }
+      - name: Release, watch, and go back if it is bad
+        run: |
+          before=$(scripts/cluster.sh revision)
+          scripts/cluster.sh deploy "$GITHUB_REF_NAME"
+          scripts/cluster.sh watch 600 "$before"
+        env: { DIGESTS: out/images.yaml }
+      - name: Name the images and write the notes
+        run: |
+          sed -n 's/^ *\([a-z]*\): "\(sha256:[0-9a-f]*\)".*/\1 \2/p' out/images.yaml | while read -r name digest; do
+            docker buildx imagetools create --tag "${REGISTRY}dtps-$name:${GITHUB_REF_NAME#v}" "${REGISTRY}dtps-$name@$digest"
+          done
+          gh release create "$GITHUB_REF_NAME" --verify-tag --generate-notes --title "$GITHUB_REF_NAME" out/images.yaml out/*.cdx.json

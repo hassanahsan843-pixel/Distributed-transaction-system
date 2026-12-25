@@ -47,7 +47,7 @@ Out of scope: physical access, a malicious host administrator, and attacks on th
 | T-14 | Tampering | Build pipeline | M | 0 onward | Locked hashes, image digests, pinned actions, dependency audit, Trivy, signature check |
 | T-15 | Tampering | Risk Service | L | 7 | Changed model file is refused at load |
 
-Examples, likelihood, impact and mitigations are in the SRS table.
+Examples, likelihood, impact and mitigations are in the SRS table. The [security review](SECURITY-REVIEW.md) names the test behind each proof and its latest result.
 
 ## 4. Damage limits if one service is compromised
 
@@ -71,4 +71,6 @@ Examples, likelihood, impact and mitigations are in the SRS table.
 |---|---|---|
 | Internal traffic is not encrypted in the local cluster | Single machine; network policy and service tokens apply | Before any shared or cloud network |
 | No MFA in the core | P2 requirement | After Phase 5 |
-| Database owner can bypass triggers | Inherent to PostgreSQL; detected by reconciliation | Phase 8 |
+| Database owner can bypass triggers | Inherent to PostgreSQL; detected by reconciliation. Confirmed in Phase 8 | With every new role in the database |
+| Known weaknesses in images of others, see the [security review](SECURITY-REVIEW.md) | Not reachable in the way this system uses them | With each release, and when the maker corrects them |
+| Whoever holds the storage key of Reporting can overwrite the copies of the audit chain | The chain in the database is separate, and a difference is found | Before storage outside of this computer: write-once buckets |

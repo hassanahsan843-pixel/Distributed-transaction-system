@@ -3,6 +3,7 @@
 #   scripts/cluster.sh up [staging | production-like]    creates the cluster and everything in it. Safe to repeat
 #   scripts/cluster.sh deploy [TAG]                      a release of the images dtps-*:TAG. Goes back by itself if it is bad
 #   scripts/cluster.sh smoke                             is the system usable from outside?
+#   scripts/cluster.sh watch [SECONDS] [REVISION]        asks again and again. If too much fails, it goes back to REVISION
 #   scripts/cluster.sh tester                            starts the pod from which tests enter, only in staging
 #   scripts/cluster.sh kubectl ...                       kubectl for this cluster. Your own settings are never changed
 #   scripts/cluster.sh down                              deletes the cluster and all its data
@@ -61,9 +62,16 @@ case ${1:-} in
     kind get clusters 2>/dev/null | grep -qx "$name" || kind create cluster --name "$name" --config "$here/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 3m
     kind get kubeconfig --name "$name" > "$KUBECONFIG"; chmod 600 "$KUBECONFIG"
     kubectl apply -f "$here/namespaces.yaml" >/dev/null
+    if [ -n "${REGISTRY_LOGIN:-}" ]; then # user:password, read from the environment only
+      for space in dtps-app dtps-edge; do
+        printf '{"auths":{"%s":{"auth":"%s"}}}' "${REGISTRY%%/*}" "$(printf %s "$REGISTRY_LOGIN" | base64 -w0)" |
+          kubectl -n $space create secret generic registry --type=kubernetes.io/dockerconfigjson --from-file=.dockerconfigjson=/dev/stdin --dry-run=client -o yaml | kubectl apply -f - >/dev/null
+        until kubectl -n $space patch serviceaccount default -p '{"imagePullSecrets":[{"name":"registry"}]}' >/dev/null 2>&1; do sleep 1; done
+      done
+    fi
     if ! kubectl -n dtps-app get secret dtps-identity >/dev/null 2>&1; then
       # Random, and only in the memory of this command and in the cluster
-      docker run --rm -u 0 --network none --tmpfs /secrets --entrypoint python "dtps-identity:${TAG:-local}" -m dtps_kit.local_secrets kubernetes /secrets | kubectl create -f - >/dev/null
+      docker run --rm -u 0 --network none --tmpfs /secrets --entrypoint python "${IDENTITY_IMAGE:-dtps-identity:${TAG:-local}}" -m dtps_kit.local_secrets kubernetes /secrets | kubectl create -f - >/dev/null
       say "made the secrets"
     fi
     if ! kubectl -n dtps-edge get secret dtps-tls >/dev/null 2>&1; then
@@ -75,7 +83,7 @@ case ${1:-} in
     load dtps-backup:local
     say "loaded the images"
     helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --version 43.4.0 -n dtps-ingress -f "$here/traefik.yaml" \
-      --set "image.tag=$(image INGRESS_IMAGE | sed 's/^traefik://; s/@.*//')" --wait --timeout 5m >/dev/null
+      --set "image.tag=$(image INGRESS_IMAGE | sed 's/^traefik://')" --wait --timeout 5m >/dev/null
     kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml >/dev/null
     kubectl -n kube-system get deployment metrics-server -o yaml | grep -q kubelet-insecure-tls ||
       kubectl -n kube-system patch deployment metrics-server --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' >/dev/null
@@ -86,7 +94,7 @@ case ${1:-} in
       files+=(--set-file "files.${f%%:*}=infrastructure/monitoring/${f##*:}.yaml")
     done
     chart dtps-data dtps-data --set-file postgresHba=infrastructure/postgres/pg_hba.conf & data=$!
-    chart dtps-observability dtps-obs "${files[@]}" & observability=$!
+    chart dtps-observability dtps-obs --set "tests=$([ "$(environment)" = staging ] && echo true || echo false)" "${files[@]}" & observability=$!
     wait $data; wait $observability
     say "databases, events and monitoring"
     application "${TAG:-local}"
@@ -105,6 +113,21 @@ case ${1:-} in
     smoke; say "back at the version before"; exit 1
     ;;
   smoke) smoke; say "usable" ;;
+  watch)
+    end=$((SECONDS + ${2:-600})) good=0 bad=0
+    while [ $SECONDS -lt $end ]; do
+      if why=$(smoke 2>&1); then good=$((good + 1)); else bad=$((bad + 1)); say "$why"; fi
+      # Each round asks ten things. Two bad rounds are more than the error budget of a day
+      if [ $bad -ge 2 ]; then
+        say "too much fails"
+        [ -z "${3:-}" ] || { helm -n dtps-app rollback dtps "$3" --wait --timeout 5m >/dev/null; smoke; say "back at revision $3"; }
+        exit 1
+      fi
+      sleep 5
+    done
+    say "$good good rounds, $bad bad"
+    ;;
+  revision) helm -n dtps-app history dtps | awk '/deployed/ { found = $1 } END { print found }' ;;
   tester)
     [ "$(environment)" = staging ] || { echo "tests enter only in staging"; exit 1; }
     load dtps-dev:local
@@ -150,5 +173,5 @@ END
     ;;
   kubectl) shift; kubectl "$@" ;;
   down) kind delete cluster --name "$name" --kubeconfig "$KUBECONFIG" ;;
-  *) sed -n '2,11p' "$0"; exit 2 ;;
+  *) sed -n '2,12p' "$0"; exit 2 ;;
 esac
