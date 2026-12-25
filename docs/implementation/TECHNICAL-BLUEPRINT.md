@@ -1617,7 +1617,7 @@ Envoy applies an IP limit. Services apply a per-user token bucket in Redis throu
 ### 7.6 Infrastructure
 - **Database:** `SCRAM-SHA-256`; owner and runtime roles are separate. **Kafka:** SASL/SCRAM with per-service topic permissions; only the producing service may write to its topic.
 - **TLS:** external traffic always. Internal traffic relies on network policy and service tokens in the local cluster; mutual TLS through a service mesh is an extension and is required before any shared or cloud network.
-- **Secrets:** `.env` files excluded from Git for local use, Kubernetes Secrets created from SOPS-encrypted files, cloud secret manager in the cloud. Database, Kafka and signing credentials each have a rotation runbook.
+- **Secrets:** `.env` files excluded from Git for local use, Kubernetes Secrets that `scripts/cluster.sh` fills with random values and that exist only in the cluster, cloud secret manager in the cloud. No secret is in the repository, not even encrypted. Database, Kafka and signing credentials each have a rotation runbook.
 - **Images:** slim base, digest-pinned, non-root, SBOM, signed with cosign.
 
 ### 7.7 Logging safety
@@ -1919,7 +1919,7 @@ Multi-stage build with `uv sync --locked`; slim runtime image; user ID 10001; re
 
 Every container has a memory limit. `full` with `obs` fits within the 16 GB available to Docker on the reference machine. Load tests stop `ml` to leave resources free. These are budgets to verify with real measurements.
 
-Inside the Compose network, Kafka and Redis have no login yet. SASL/SCRAM with topic permissions (section 7.6) comes with the Kubernetes profile in Phase 9. Until then the stack is for one computer only: the internal network has no route out, and only the gateway and Grafana are published, on `127.0.0.1`.
+Inside the Compose network, Kafka and Redis have no login. In Kubernetes they have one: SASL/SCRAM with topic permissions (section 7.6), and a password for Redis. The Compose stack is for one computer only: the internal network has no route out, and only the gateway and Grafana are published, on `127.0.0.1`.
 
 ### 13.3 Kubernetes resources
 
@@ -1930,15 +1930,15 @@ Inside the Compose network, Kafka and Redis have no login yet. SASL/SCRAM with t
 | Service, Ingress | Internal names; TLS and host routing |
 | ConfigMap, Secret | Settings; credentials |
 | Job | Migration before each release (Helm hook), topic setup |
-| CronJob | Backups, nightly full reconciliation, clean-up |
-| HPA | APIs by CPU (target 65%); consumers and saga workers by lag or due work through KEDA (extension), otherwise CPU |
+| CronJob | None. The background processes have their own schedule with a lock in the database, the same in Compose. A second container beside PostgreSQL makes the backups |
+| HPA | APIs by CPU (target 65%); consumers and workers run once and can be scaled by hand. By lag through KEDA is an extension |
 | PodDisruptionBudget | At least 1 available for each API |
 | NetworkPolicy | Deny by default, then the calls in C4 section 5.1 |
 | ServiceAccount, RBAC | One per service, API token not mounted |
 
-**Probes.** Startup: process ready within 60 s. Liveness: event loop responds; it never checks dependencies, otherwise a database outage would restart every pod. Readiness: configuration loaded and database reachable. Kafka, Redis and Risk are not part of readiness, because the service still works without them.
+**Probes.** Startup: process ready within 120 s. Liveness: event loop responds; it never checks dependencies, otherwise a database outage would restart every pod. Readiness: configuration loaded and database reachable. Kafka, Redis and Risk are not part of readiness, because the service still works without them.
 
-**Default resources:** API pods request 250m CPU and 256 Mi, limit 512 Mi memory. No CPU limit on Ledger and Transaction, to avoid throttling latency. Values are adjusted after load tests.
+**Default resources:** API pods request 100m to 250m CPU and 160 Mi, with a limit of 256 Mi memory (Identity 512 Mi, because hashing a password needs much of it). There is no CPU limit, because it only makes answers slower. The values come from the load tests.
 
 ### 13.4 Database connections
 
@@ -1967,8 +1967,8 @@ Migrate (expand) → rolling update → smoke test → watch SLO for 10 minutes 
 | Workflow | Trigger | Steps |
 |---|---|---|
 | `pr.yml` | Pull request | Detect changes → lint, types, import rules → unit and property tests → integration, contract, small concurrency → security scans → build images → coverage report |
-| `main.yml` | Merge to main | All above → sign and push images → deploy to temporary kind staging → migrate → smoke and E2E tests → publish report |
-| `release.yml` | Version tag | Release notes → approval → deploy to production-like → verify SLO → automatic rollback on failure |
+| `main.yml` | Merge to main | Build, push and sign images → deploy to temporary kind staging → migrate → smoke and E2E tests. `pr.yml` runs beside it |
+| `release.yml` | Version tag | Approval → only if both workflows above have passed for this commit: check signatures → deploy to production-like → watch for 10 minutes, automatic rollback on failure → release notes |
 | `nightly.yml` | Schedule | Long property tests, full concurrency, crash matrix, chaos, ZAP, dependency audit |
 
 GitHub-hosted runners cannot reach a cluster on a private computer. Staging therefore runs in a kind cluster created inside the workflow. Production-like deployment uses either a self-hosted runner or the same method; a self-hosted runner must not run code from forks of a public repository.
@@ -2008,7 +2008,7 @@ How long a question to the database takes is not measured. `db_errors_total` sho
 JSON to standard output: `timestamp`, `level`, `service`, `version`, `event`, `correlation_id`, `trace_id`, `transaction_id`, `duration_ms`, `error_type`. One line for each important step: request received, validation result, workflow status, posting result, event published, event consumed, error.
 
 ### 15.3 Traces
-OpenTelemetry SDK, W3C context. The trace context is stored in the saga and in outbox headers, so work resumed later links to the original request. Consumers use span links. Sampling: all locally; under load, 5% plus every error and slow request (tail sampling in the Collector).
+OpenTelemetry SDK, W3C context. The trace context is stored in the saga and in outbox headers, so work resumed later links to the original request. Consumers use span links. Every trace is kept, for the short time that Tempo stores them. Keeping only a part of them (tail sampling in the Collector) is an extension for more load.
 
 ### 15.4 SLOs
 

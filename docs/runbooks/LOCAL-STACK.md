@@ -48,6 +48,7 @@ Alerts work without the profile `obs`. They arrive as emails to `operators@dtps.
 | [RB-06](RB-06-RESTORE.md) | Restore the databases |
 | [RB-07](RB-07-DATABASE-SATURATION.md) | The database cannot keep up |
 | [RB-08](RB-08-RISK-MODEL.md) | The Risk Service or its model |
+| [RB-09](RB-09-RELEASE.md) | A release, and the way back |
 | [RB-10](RB-10-ROTATION.md) | Change keys and passwords, or one has leaked |
 
 `scripts/look.sh SERVICE "SELECT …"` asks a database a question and cannot change it.
@@ -68,6 +69,9 @@ Alerts work without the profile `obs`. They arrive as emails to `operators@dtps.
 | `scripts/e2e.sh recovery test_alerts.py` | Breaks parts of the system and waits until each alert has arrived as an email, and has ended |
 | `scripts/e2e.sh recovery test_rotation.py` | Changes the signing key and all passwords while people are signed in |
 | `scripts/e2e.sh recovery test_restore.py` | Loses the database server under load and restores it from the backup. Prints RPO and RTO |
+| `scripts/chaos.sh FS-01` | Breaks one part under load, FS-01 to FS-08 and FS-10. Needs people from `simulate.sh seed` |
+| `scripts/drill.sh RB-01` | Makes a problem and carries out its runbook: RB-01, 02, 03 and 07 |
+| `scripts/cluster.sh up staging`, `scripts/cluster-test.sh e2e` | The whole system in Kubernetes on this computer, and its tests |
 | `scripts/soak.sh` | Concurrency tests 20 times and 10,000 random operation sequences. About half an hour |
 | `scripts/benchmark.sh 10,20,40 12` | Transfers per second on the running stack |
 | `scripts/benchmark.sh ledger` | The ledger alone, on a PostgreSQL of its own |

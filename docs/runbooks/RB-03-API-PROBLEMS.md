@@ -18,7 +18,7 @@ A client may repeat any request with its original idempotency key. Tell customer
 
 ## First checks
 
-1. `docker compose ps` and **Operations → Platform**: what is not healthy, and what does it depend on? Begin with PostgreSQL, then Kafka and Redis, then the services.
+1. `docker compose ps` and **Operations → Monitoring**: what is not healthy, and what does it depend on? Begin with PostgreSQL, then Kafka and Redis, then the services.
 2. `docker compose logs --since 10m SERVICE`. Errors have `"level": "ERROR"` with `error_type` and `error_at`.
 3. Which route? In Prometheus:
 

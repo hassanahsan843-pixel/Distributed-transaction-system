@@ -27,6 +27,8 @@ jobs:
         with: { persist-credentials: false, fetch-depth: 0 }
       - name: Find the tested images of this commit
         run: |
+          checks=$(gh run list --workflow pr.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq length)
+          [ "$checks" = 1 ] || { echo "the workflow Checks has not passed for this commit"; exit 1; }
           run=$(gh run list --workflow main.yml --commit "$GITHUB_SHA" --status success --limit 1 --json databaseId --jq '.[0].databaseId')
           [ -n "$run" ] || { echo "the workflow Main has not passed for this commit"; exit 1; }
           gh run download "$run" --name images --dir out

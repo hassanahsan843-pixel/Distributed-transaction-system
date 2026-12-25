@@ -8,7 +8,7 @@ One consumer has given up on one event, after several attempts. Everything else 
 
 ## First checks
 
-1. **Operations → Dead letters** as OPERATOR, or:
+1. **Operations → Failed events** as OPERATOR, or:
 
 ```sql
 -- reporting

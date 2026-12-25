@@ -10,6 +10,7 @@ A platform that moves money between accounts through independent services, recor
 |---|---|
 | [Requirements](docs/srs/SRS.md) | What the system must do |
 | [Architecture](docs/architecture/C4-ARCHITECTURE.md) | Services, data ownership, flows |
+| [Demonstration](docs/DEMONSTRATION.md) | Every claim, with a way to see it and its evidence |
 | [Technical blueprint](docs/implementation/TECHNICAL-BLUEPRINT.md) | Schemas, APIs, events, algorithms, testing |
 | [Implementation plan](docs/implementation/IMPLEMENTATION-PLAN.md) | Phases and exit criteria |
 | [Decisions](docs/adr/README.md) | Why the design is the way it is |
