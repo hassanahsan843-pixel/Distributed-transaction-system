@@ -82,8 +82,11 @@ function order(index, target, body) {
     JSON.stringify({ source_account_id: person.account, destination_account_id: to, amount: amount(person), currency: "USD", description: LABEL }),
     { headers: { ...headers(index), "Idempotency-Key": key }, tags: { name: "transfer" }, ...body }];
 }
+let told = 0;
 function send(target) {
-  const response = count(http.request(...order(sender(), target)));
+  const response = count(http.request(...order(sender(), target, { responseType: "text" })));
+  // Why was it refused? The first few of each virtual user are enough
+  if (response.status !== 202 && told++ < 3) console.warn(`refused ${response.status} after ${Math.round(response.timings.duration)} ms: ${response.body ? (response.json("title") || response.body.slice(0, 80)) : response.error}`);
   transferTime.add(response.timings.duration);
 }
 

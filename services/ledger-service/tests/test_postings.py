@@ -233,6 +233,8 @@ async def test_changed_balances_are_calculated_from_the_entries_again(ledger: Le
     await ledger.app.change("UPDATE holds SET amount = 60 WHERE ledger_account_id = :id", id=a)
     ((account, result),) = await cases.recalculate()
     assert (account, result[:13]) == (a, "NOT corrected")
+    await ledger.app.change("UPDATE holds SET amount = 30 WHERE ledger_account_id = :id", id=a)
+    assert await cases.recalculate() == []
 
 
 async def test_concurrent_transfers_never_overspend(ledger: Ledger) -> None:

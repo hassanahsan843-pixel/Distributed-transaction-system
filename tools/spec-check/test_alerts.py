@@ -15,6 +15,7 @@ WORDS = {
     "rate",
     "increase",
     "time",
+    "absent_over_time",
     "histogram_quantile",
     "clamp_min",
     "up",

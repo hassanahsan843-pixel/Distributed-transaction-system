@@ -7,7 +7,7 @@
 #   scripts/cluster.sh tester                            starts the pod from which tests enter, only in staging
 #   scripts/cluster.sh kubectl ...                       kubectl for this cluster. Your own settings are never changed
 #   scripts/cluster.sh down                              deletes the cluster and all its data
-# VALUES="file ..." adds values, REGISTRY=host/path/ takes the images from there, by the digests in the file DIGESTS.
+# LOADED=1 says that the images of a release are in the cluster already. VALUES="file ..." adds values, REGISTRY=host/path/ takes the images from there, by the digests in the file DIGESTS.
 # Pages: https://localhost:8443, https://admin.localhost:8443, https://operations.localhost:8443
 set -euo pipefail
 cd "$(dirname "$0")/.."
@@ -102,7 +102,7 @@ case ${1:-} in
     smoke; say "usable: https://localhost:8443"
     ;;
   deploy)
-    [ -n "${REGISTRY:-}" ] || own "${2:-local}" | xargs kind load docker-image --name "$name" >/dev/null 2>&1
+    [ -n "${REGISTRY:-}${LOADED:-}" ] || own "${2:-local}" | xargs kind load docker-image --name "$name" >/dev/null 2>&1
     before=$(helm -n dtps-app history dtps | awk '/deployed/ { found = $1 } END { print found }')
     say "release of ${2:-local}, after revision $before"
     if application "${2:-local}" && smoke; then say "released"; exit 0; fi

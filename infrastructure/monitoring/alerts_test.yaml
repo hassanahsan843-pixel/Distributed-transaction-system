@@ -19,13 +19,13 @@ tests:
   - name: ReconciliationStale stays quiet
     interval: 15s
     input_series:
-      - { series: 'reconciliation_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0+15x200' }
+      - { series: 'reconciliation_last_success_timestamp{instance="reconciliation-background:8000",job="dtps"}', values: '0+15x200' }
     alert_rule_test:
       - { eval_time: 25m, alertname: ReconciliationStale, exp_alerts: [] }
   - name: ReconciliationStale fires
     interval: 15s
     input_series:
-      - { series: 'reconciliation_last_success_timestamp{instance="x:8000",job="dtps"}', values: '0x200' }
+      - { series: 'reconciliation_last_success_timestamp{instance="reconciliation-background:8000",job="dtps"}', values: '0x200' }
     alert_rule_test:
       - { eval_time: 14m, alertname: ReconciliationStale, exp_alerts: [] }
       - eval_time: 25m
@@ -64,7 +64,8 @@ tests:
   - name: SagaStuck fires when the process that measures it is gone
     interval: 15s
     input_series:
-      - { series: 'saga_oldest_open_seconds{instance="x:8000",job="dtps"}', values: '1x20 _x100' }
+      - { series: 'saga_oldest_open_seconds{instance="transaction-background:8000",job="dtps"}', values: '1x20 _x100' }
+      - { series: 'saga_oldest_open_seconds{instance="transaction:8000",job="dtps"}', values: '0x120' }
     alert_rule_test:
       - { eval_time: 6m, alertname: SagaStuck, exp_alerts: [] }
       - eval_time: 18m
@@ -73,7 +74,7 @@ tests:
   - name: ReconciliationStale fires when the process that measures it is gone
     interval: 15s
     input_series:
-      - { series: 'reconciliation_last_success_timestamp{instance="x:8000",job="dtps"}', values: '1x20 _x100' }
+      - { series: 'reconciliation_last_success_timestamp{instance="reconciliation-background:8000",job="dtps"}', values: '1x20 _x100' }
     alert_rule_test:
       - { eval_time: 12m, alertname: ReconciliationStale, exp_alerts: [] }
       - eval_time: 18m
@@ -91,13 +92,13 @@ tests:
   - name: SagaStuck stays quiet
     interval: 15s
     input_series:
-      - { series: 'saga_oldest_open_seconds{instance="x:8000",job="dtps"}', values: '119x20' }
+      - { series: 'saga_oldest_open_seconds{instance="transaction-background:8000",job="dtps"}', values: '119x20' }
     alert_rule_test:
       - { eval_time: 4m, alertname: SagaStuck, exp_alerts: [] }
   - name: SagaStuck fires
     interval: 15s
     input_series:
-      - { series: 'saga_oldest_open_seconds{instance="x:8000",job="dtps"}', values: '0+15x40' }
+      - { series: 'saga_oldest_open_seconds{instance="transaction-background:8000",job="dtps"}', values: '0+15x40' }
     alert_rule_test:
       - { eval_time: 2m, alertname: SagaStuck, exp_alerts: [] }
       - eval_time: 4m

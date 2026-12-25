@@ -1,6 +1,7 @@
 # Alerts of Blueprint 15.5. `promtool test rules` runs alerts_test.yaml against them
 # A process that has ended reports nothing, so its number is missing and not too high. Where only one process measures
-# something, `absent_over_time` makes silence an alert as well
+# something, `absent_over_time` makes silence an alert as well. It names that process, because the API of the same service
+# also has the number, but always as zero
 groups:
   - name: money
     rules:
@@ -10,7 +11,7 @@ groups:
         annotations: { summary: "Records of money do not agree" }
       - alert: ReconciliationStale
         # Zero means that this process has not finished a run yet, for example after a restart
-        expr: time() - max(reconciliation_last_success_timestamp) > 900 or absent_over_time(reconciliation_last_success_timestamp[5m])
+        expr: time() - max(reconciliation_last_success_timestamp) > 900 or absent_over_time(reconciliation_last_success_timestamp{instance=~"reconciliation-background.*"}[5m])
         for: 5m
         labels: { severity: critical, runbook: RB-01 }
         annotations: { summary: "The records of money have not been compared for 15 minutes" }
@@ -20,7 +21,7 @@ groups:
         labels: { severity: critical, runbook: RB-06 }
         annotations: { summary: "The newest backup is too old, or nobody makes one" }
       - alert: SagaStuck
-        expr: max(saga_oldest_open_seconds) > 120 or absent_over_time(saga_oldest_open_seconds[2m])
+        expr: max(saga_oldest_open_seconds) > 120 or absent_over_time(saga_oldest_open_seconds{instance=~"transaction-background.*"}[2m])
         for: 30s
         labels: { severity: critical, runbook: RB-02 }
         annotations: { summary: "A transfer has not moved on for 2 minutes, or nobody works on transfers" }

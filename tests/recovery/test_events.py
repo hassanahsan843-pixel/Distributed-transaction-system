@@ -93,9 +93,15 @@ async def outages() -> None:
         changes = (
             "SELECT count(*), count(DISTINCT version), max(version) FROM balance_history WHERE account_id = %s::uuid"
         )
-        points = rows("reporting", changes, a.removeprefix("acc_"))
         changed = 1 + 2 * count
-        assert points == [(changed, changed, changed)], "one deposit, then a hold and a posting each, without a gap"
+
+        async def history() -> bool | None:
+            # Events of the ledger come through a topic of their own and may be later than those of the transactions
+            points = rows("reporting", changes, a.removeprefix("acc_"))
+            assert points[0][0] == points[0][1] <= changed, "nothing twice"
+            return True if points == [(changed, changed, changed)] else None
+
+        await until(history, 90)  # one deposit, then a hold and a posting each, without a gap
         assert rows(
             "reporting", "SELECT count(*) FROM dead_letters WHERE original_topic LIKE 'dtps.transaction%%'"
         ) == [(0,)]

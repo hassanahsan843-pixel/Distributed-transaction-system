@@ -59,6 +59,17 @@ if [ "$what" = e2e ]; then
   exit
 fi
 
+# The images come before the load. Copying them keeps the disk busy that the database of this small cluster also uses,
+# and in a real cluster they come over the network
+new=; case $what in release) new=next ;; rollback) new=broken ;; esac
+if [ -n "$new" ]; then
+  for s in "${services[@]}" web; do docker tag "dtps-$s:local" "dtps-$s:$new"; done
+  # It starts, but never reaches its database. Its migration has an address of its own and works
+  [ $new = next ] || printf 'FROM dtps-transaction:local\nENV DTPS_DATABASE_URL=postgresql+psycopg://nobody:nothing@postgres:5432/transaction_db\n' | docker build -q -t dtps-transaction:broken - >/dev/null
+  printf "dtps-%s:$new\n" "${services[@]}" web | xargs kind load docker-image --name "${CLUSTER:-dtps}" >/dev/null 2>&1
+  export LOADED=1; say "the images of the version $new are in the cluster"
+fi
+
 people=${PEOPLE:-300}
 docker run --rm -i -m 1g dtps-ml:local sh -c "cat > /tmp/generate.py && python /tmp/generate.py --live --out /tmp/world.json --users $people --accounts $people >&2 && cat /tmp/world.json" <tools/simulator/generate.py |
   k exec -i tester -c tester -- sh -c 'cat > /work/world.json'
@@ -66,8 +77,9 @@ inside "python -u tools/simulator/live.py seed"
 inside "python tools/simulator/live.py rules off && python tools/simulator/live.py tokens 300"
 k exec -i tester -c k6 -- sh -c 'cat > /work/workload.js' <tools/simulator/workload.js
 label="$what-$(date +%m%d%H%M%S)"
+time=0.8; [ -z "$new" ] || time=1.2 # of 10 minutes
 rate=0.03; [ "$what" != scale ] || rate=0.06 # of 500 per second
-k exec tester -c k6 -- k6 run --quiet -e PROFILE=constant -e SCALE=$rate -e TIME=0.8 -e LABEL="$label" /work/workload.js & load=$!
+k exec tester -c k6 -- k6 run --quiet -e PROFILE=constant -e SCALE=$rate -e TIME=$time -e LABEL="$label" /work/workload.js & load=$!
 sleep 45
 ok=1
 running() { k get pods -l "app=$1" --field-selector=status.phase=Running -o jsonpath='{.items[0].metadata.name}'; }
@@ -76,14 +88,10 @@ ready() { k rollout status "deployment/$1" --timeout=180s >/dev/null; }
 version() { k get deployment transaction -o jsonpath='{.spec.template.spec.containers[0].image}'; }
 case $what in
   release)
-    for s in "${services[@]}" web; do docker tag "dtps-$s:local" "dtps-$s:next"; done
     scripts/cluster.sh deploy next || ok=0
     case $(version) in *:next) ;; *) ok=0; echo "the new version does not run" ;; esac
     ;;
   rollback)
-    for s in "${services[@]}" web; do docker tag "dtps-$s:local" "dtps-$s:broken"; done
-    # It starts, but never reaches its database. Its migration has an address of its own and works
-    printf 'FROM dtps-transaction:local\nENV DTPS_DATABASE_URL=postgresql+psycopg://nobody:nothing@postgres:5432/transaction_db\n' | docker build -q -t dtps-transaction:broken - >/dev/null
     if PATIENCE=100s scripts/cluster.sh deploy broken; then ok=0; echo "the broken release was accepted"; fi
     case $(version) in *:local) ;; *) ok=0; echo "the broken version is still wanted" ;; esac
     ;;
@@ -116,7 +124,7 @@ kill -0 $load 2>/dev/null || { ok=0; echo "INVALID: the load had ended before"; 
 wait $load || { ok=0; echo "the load ended with an error"; }
 inside "python tools/simulator/live.py settle $label" | tee .cluster/settle || ok=0
 # The SLO allows one failed request in a thousand. Pods that end without a warning also break the requests inside them
-read -r lost all < <(sed -n 's/^answers: //p' .cluster/settle | tr ',' '\n' | awk -F': *' '{ all += $2; if ($1 + 0 != 202) bad += $2 } END { printf "%d %d\n", bad, all }')
+read -r lost all < <(sed -n 's/^answers: //p' .cluster/settle | tr ',' '\n' | awk -F': *' '$1 != " renewed" && $1 != "renewed" { all += $2; if ($1 + 0 != 202) bad += $2 } END { printf "%d %d\n", bad, all }')
 echo "answers other than 202: $lost of $all"
 allowed=$((all / 1000)); [ "$what" != pods ] || allowed=$((all / 200))
 [ "$all" -gt 1000 ] && [ "$lost" -le $allowed ] || { ok=0; echo "people noticed it"; }
