@@ -1563,6 +1563,8 @@ store the offset; the client library commits stored offsets every second (enable
 
 A crash before the database commit means the event is processed again in full. A crash between the two commits means it is redelivered and the inbox skips it. The commit does not wait for an answer: a waiting commit blocked a consumer when Kafka hung during the Phase 4 tests. Consumers use cooperative rebalancing, finish or abandon work when partitions are revoked, and stop fetching when their local queue is full (backpressure).
 
+**Together.** The read models of the Reporting Service store up to 100 waiting events in one database transaction, in order and each with its own inbox row. If one of them fails, all of them are rolled back and then handled one by one, so the rules above stay the same. One by one, the service could not keep up with 20 transfers per second.
+
 **Dead letters.** The Reporting Service stores the content of all DLQ topics in `dead_letters`. An operator sees them at `/ops/dlq` and replays one with `POST /ops/dlq/{id}/replay`: the original event goes to the retry topic of the consumer that failed, and only there. The inbox still protects against a second effect. Replay is audited. Messages that are not JSON cannot be replayed.
 
 **Rebuilding a projection.** `python -m reporting_service rebuild` reads the topics from the start with a consumer name of its own, writes to the same tables in the schema `rebuild`, reports the differences, and then switches in one transaction. Rows that have become newer meanwhile stay. Kafka holds 7 days; for older data, export snapshots from the owning service with their versions, then consume from before the snapshot time.

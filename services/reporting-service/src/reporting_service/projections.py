@@ -124,4 +124,5 @@ SUBSCRIPTION = Subscription(
     [f"dtps.{name}.events.v1" for name in ("transaction", "ledger", "account", "risk", "reconciliation")],
     HANDLERS,
     patient=False,
+    together=100,
 )

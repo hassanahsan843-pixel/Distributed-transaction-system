@@ -225,6 +225,56 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
     assert await count(database, "SELECT count(*) FROM effects") == 5
 
 
+@pytest.mark.parametrize("together", [1, 100])
+async def test_events_stored_together_have_the_same_effect(
+    database: Database, monkeypatch: pytest.MonkeyPatch, together: int
+) -> None:
+    """Among many events are duplicates, one that is no event, one that always fails and three that fail at first."""
+    group, topic = f"check-{uuid.uuid4().hex[:8]}", f"check-{uuid.uuid4().hex[:8]}"
+    admin = AdminClient({"bootstrap.servers": KAFKA})
+    topics = [NewTopic(topic, 1, 1), NewTopic(f"{group}.retry.v1", 3, 1), NewTopic(f"{group}.dlq.v1", 1, 1)]
+    created = admin.create_topics(topics, request_timeout=30)
+    await asyncio.to_thread(lambda: [future.result(40) for future in created.values()])
+    monkeypatch.setattr(consumer_module, "ATTEMPTS", 1)
+    monkeypatch.setattr(consumer_module, "RETRY_DELAYS", (3, 3, 3))
+    events = [event(new_id(), version=n + 1) for n in range(1500)]
+    hopeless = events[700].aggregate_version
+    late = {events[n].aggregate_version for n in (710, 711, 712)}
+    seen: dict[int, int] = {}
+
+    async def handler(connection: AsyncConnection, envelope: Envelope) -> None:
+        version = envelope["aggregate_version"]
+        seen[version] = seen.get(version, 0) + 1
+        if version == hopeless or (version in late and seen[version] < 3):
+            raise RuntimeError
+        await connection.execute(text("INSERT INTO effects (note) VALUES (:note)"), {"note": str(version)})
+
+    raw = [json.dumps(e.envelope()).encode() for e in events]
+    raw[300:300] = [b"poison", raw[299], raw[5]]
+    await KafkaSender({"bootstrap.servers": KAFKA}).send([(topic, "k", r, {}) for r in raw])
+    stop, begun = asyncio.Event(), asyncio.get_running_loop().time()
+    subscription = Subscription([topic], {"ledger.account_opened": handler}, patient=False, together=together)
+    consumer = EventConsumer({"bootstrap.servers": KAFKA}, group, subscription, database)
+    running = asyncio.create_task(consumer.run(stop))
+    try:
+        async with asyncio.timeout(60):
+            while await count(database, "SELECT count(*) FROM effects") < 1496:
+                await asyncio.sleep(0.1)
+            print(f"together {together}: {asyncio.get_running_loop().time() - begun:.1f} s")
+            while await count(database, "SELECT count(*) FROM effects") < 1499:
+                await asyncio.sleep(0.2)
+            await asyncio.sleep(1)
+    finally:
+        stop.set()
+        await running
+    async with database.transaction() as connection:
+        notes = [int(row.note) for row in await connection.execute(text("SELECT note FROM effects ORDER BY id"))]
+    assert sorted(notes) == [e.aggregate_version for e in events if e.aggregate_version != hopeless]
+    in_time = [n for n in notes if n not in late]
+    assert in_time == sorted(in_time), "events of one partition keep their order"
+    assert notes[-3:] == sorted(late), "delayed events keep their order too"
+
+
 async def test_a_long_queue_does_not_fill_the_memory(database: Database) -> None:
     """A process with three consumers that had fallen behind was ended by the kernel. Each may keep 64 MB by default."""
     group, topic = f"check-{uuid.uuid4().hex[:8]}", f"check-{uuid.uuid4().hex[:8]}"

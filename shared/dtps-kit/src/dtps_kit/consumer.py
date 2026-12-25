@@ -5,7 +5,8 @@ import json
 import logging
 import random
 import time
-from collections.abc import Awaitable, Callable, Mapping
+from collections import deque
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -44,33 +45,68 @@ class PermanentError(Exception):
     """A handler raises this when repeating the event cannot help."""
 
 
-async def process(database: Database, consumer: str, handlers: Mapping[str, Handler], raw: bytes) -> str:
-    """Handle one message in one database transaction: `processed`, `duplicate` or `ignored`."""
+def _read(handlers: Mapping[str, Handler], raw: bytes) -> tuple[Envelope, Handler] | None:
+    """Nothing for an event that this consumer does not need."""
     try:
         envelope = json.loads(raw)
-        event_type = envelope["event_type"]
+        handler = handlers.get(envelope["event_type"])
     except (ValueError, KeyError, TypeError) as error:
         raise InvalidEvent("not an event") from error
-    handler = handlers.get(event_type)
     if handler is None:
-        return "ignored"
+        return None
     validate(envelope)
+    return envelope, handler
+
+
+async def _apply(connection: AsyncConnection, consumer: str, envelope: Envelope, handler: Handler) -> str:
     set_correlation_id(UUID(envelope["correlation_id"]))
+    first = await connection.scalar(
+        text("""INSERT INTO inbox_events (consumer, event_id, event_type)
+                VALUES (:consumer, :event_id, :event_type) ON CONFLICT DO NOTHING RETURNING 1"""),
+        {"consumer": consumer, "event_id": event_uuid(envelope), "event_type": envelope["event_type"]},
+    )
+    if not first:
+        return "duplicate"
+    await handler(connection, envelope)
+    return "processed"
 
-    async def work(connection: AsyncConnection) -> str:
-        first = await connection.scalar(
-            text("""INSERT INTO inbox_events (consumer, event_id, event_type)
-                    VALUES (:consumer, :event_id, :event_type) ON CONFLICT DO NOTHING RETURNING 1"""),
-            {"consumer": consumer, "event_id": event_uuid(envelope), "event_type": event_type},
-        )
-        if not first:
-            return "duplicate"
-        await handler(connection, envelope)
-        return "processed"
 
-    result = await database.run(work)
-    (DUPLICATES.labels(consumer) if result == "duplicate" else PROCESSED.labels(consumer, event_type)).inc()
+def _count(consumer: str, envelope: Envelope, result: str) -> None:
+    (DUPLICATES.labels(consumer) if result == "duplicate" else PROCESSED.labels(consumer, envelope["event_type"])).inc()
+
+
+async def process(database: Database, consumer: str, handlers: Mapping[str, Handler], raw: bytes) -> str:
+    """Handle one message in one database transaction: `processed`, `duplicate` or `ignored`."""
+    found = _read(handlers, raw)
+    if found is None:
+        return "ignored"
+    envelope, handler = found
+    result = await database.run(lambda connection: _apply(connection, consumer, envelope, handler))
+    _count(consumer, envelope, result)
     return result
+
+
+async def process_together(
+    database: Database, consumer: str, handlers: Mapping[str, Handler], messages: Sequence[Message]
+) -> None:
+    """Many messages in one database transaction: all of them take effect or none."""
+    found = []
+    for message in messages:
+        raw = message.value()
+        if one := _read(handlers, raw if isinstance(raw, bytes) else b""):
+            found.append((message, *one))
+    if not found:
+        return
+
+    async def work(connection: AsyncConnection) -> list[str]:
+        results = []
+        for message, envelope, handler in found:
+            with continued(f"consume {message.topic()}", headers_of(message)):
+                results.append(await _apply(connection, consumer, envelope, handler))
+        return results
+
+    for (_, envelope, _), result in zip(found, await database.run(work), strict=True):
+        _count(consumer, envelope, result)
 
 
 type RawHandler = Callable[[Database, str, Message], Awaitable[None]]
@@ -90,6 +126,9 @@ class Subscription:
     raw: RawHandler | None = None
     # Reads its own retry topic, where delayed and replayed events arrive
     replayable: bool = True
+    # Up to so many waiting events share one database transaction. Only for handlers that do nothing but change the
+    # database of the service, and whose rows nobody waits for
+    together: int = 1
 
 
 ATTEMPTS = 5
@@ -115,7 +154,7 @@ class EventConsumer:
         self._name = subscription.name or service
         DEAD.labels(self._name)  # starts at zero, otherwise the first one would not count as an increase
         self._subscription, self._database = subscription, database
-        self._waiting: dict[tuple[str, int], tuple[float, Message]] = {}
+        self._waiting: dict[tuple[str, int], deque[tuple[float, Message]]] = {}
         self._measured = 0.0
         self._consumer = Consumer({
             **connection,
@@ -150,37 +189,66 @@ class EventConsumer:
         self._consumer.subscribe(topics, on_revoke=self._forget, on_lost=self._forget)
         try:
             while not stop.is_set():
-                message = await self._due() or await asyncio.to_thread(self._consumer.poll, 0.5)
                 self._measure()
-                if message is None:
+                due = self._due()
+                ready = [due] if due else []
+                for message in [] if due else await self._next():
+                    if failure := message.error():
+                        log.warning("kafka reported an error", extra={"error_type": failure.name()})
+                    elif not self._postponed(message):
+                        ready.append(message)
+                if len(ready) > 1 and await self._handle_together(ready):
                     continue
-                failure = message.error()
-                if failure:
-                    log.warning("kafka reported an error", extra={"error_type": failure.name()})
-                    continue
-                if self._postponed(message):
-                    continue
-                if await self._handle(message, stop):
+                for message in ready:
+                    if not await self._handle(message, stop):
+                        break
                     self._done(message)
         finally:
             await asyncio.to_thread(self._consumer.close)
 
+    async def _next(self) -> list[Message]:
+        if self._subscription.together > 1:
+            # Returns after 0.2 seconds with what is there, so few events are not held up for long
+            return await asyncio.to_thread(self._consumer.consume, self._subscription.together, 0.2)
+        message = await asyncio.to_thread(self._consumer.poll, 0.5)
+        return [message] if message else []
+
+    async def _handle_together(self, messages: Sequence[Message]) -> bool:
+        """False when nothing was done. Then each event is handled alone, which finds the one that fails."""
+        try:
+            await process_together(self._database, self._name, self._subscription.handlers, messages)
+        except Exception as error:
+            log.warning(
+                "events are handled one by one",
+                extra={"consumer": self._name, "count": len(messages), "error_type": type(error).__name__},
+            )
+            return False
+        for message in messages:
+            self._done(message)
+        return True
+
     # Delayed events. Their partition is paused, so everything else goes on
 
     def _postponed(self, message: Message) -> bool:
+        place = (message.topic() or "", message.partition() or 0)
         due = float(headers_of(message).get("due", 0))
+        if place in self._waiting:
+            # It was read together with the one that waits, and stays behind it
+            self._waiting[place].append((due, message))
+            return True
         if due <= time.time():
             return False
-        place = (message.topic() or "", message.partition() or 0)
-        self._waiting[place] = (due, message)
+        self._waiting[place] = deque([(due, message)])
         self._consumer.pause([TopicPartition(*place)])
         return True
 
-    async def _due(self) -> Message | None:
-        for place, (due, message) in list(self._waiting.items()):
-            if due <= time.time():
-                del self._waiting[place]
-                self._consumer.resume([TopicPartition(*place)])
+    def _due(self) -> Message | None:
+        for place, queue in list(self._waiting.items()):
+            if queue[0][0] <= time.time():
+                _, message = queue.popleft()
+                if not queue:
+                    del self._waiting[place]
+                    self._consumer.resume([TopicPartition(*place)])
                 return message
         return None
 
