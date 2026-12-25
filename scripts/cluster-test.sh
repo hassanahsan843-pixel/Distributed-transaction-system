@@ -139,6 +139,10 @@ echo "refused by the database for lack of connections: $(scripts/cluster.sh kube
 grep '^failed' .cluster/watched | sort | uniq -c | sort -rn | head -12 || true
 [ $ended = 0 ] || { ok=0; echo "the load ended with an error"; }
 inside "python tools/simulator/live.py settle $label" | tee .cluster/settle || ok=0
+if [ "$what" = scale ]; then
+  for _ in $(seq 36); do now=$(k get deployment transaction -o jsonpath='{.spec.replicas}'); [ "$now" -gt 2 ] || break; sleep 10; done
+  say "$now copies when the work is done"; [ "$now" -le 2 ] || { ok=0; echo "the copies stay"; }
+fi
 # The SLO allows one failed request in a thousand. Pods that end without a warning also break the requests inside them
 read -r lost all < <(sed -n 's/^answers: //p' .cluster/settle | tr ',' '\n' | awk -F': *' '$1 != " renewed" && $1 != "renewed" { all += $2; if ($1 + 0 != 202) bad += $2 } END { printf "%d %d\n", bad, all }')
 echo "answers other than 202: $lost of $all"

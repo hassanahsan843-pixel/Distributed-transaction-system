@@ -55,6 +55,10 @@ scripts/cluster-test.sh rollback
 scripts/cluster.sh down
 ```
 
+## Proof from a clean checkout
+
+The workflow `Demonstration` runs points 1 to 17 on a new machine of GitHub with the commands of this page, one after the other on one system. A browser takes the place of the person who looks at the pages. `Cluster` does the same for points 18 and 19, with a cluster for each.
+
 ## What this does not show
 
 - 500 transfers per second. One machine completes about 40, and the report says why.

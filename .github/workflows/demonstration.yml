@@ -1,0 +1,53 @@
+# docs/DEMONSTRATION.md from a clean checkout, with its own commands and on one system: points 1 to 17.
+# The workflow Cluster shows points 18 and 19. What a person sees in the pages is tested here by a browser.
+name: Demonstration
+
+on:
+  workflow_dispatch:
+  push:
+    branches: ["demo/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: demonstration-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  points:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    env:
+      DTPS_OTLP_ENDPOINT: http://collector:4318
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - name: Prepare
+        run: |
+          docker compose --profile core build
+          docker compose --profile core --profile obs up -d --wait
+          docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
+          scripts/simulate.sh seed 200
+      - name: Points 1, 2, 6, 9, 16 and 17
+        run: scripts/e2e.sh
+      - name: The pages of points 1, 2, 3, 9 and 12
+        run: apps/run.sh install && scripts/browser.sh
+      - name: Points 4 and 5
+        run: scripts/check.sh tests/money/test_transfers.py
+      - name: Points 11 and 14
+        run: scripts/simulate.sh load mixed 0.02 0.1
+      - name: Point 13
+        run: scripts/train.sh test
+      - name: Point 8
+        run: scripts/e2e.sh recovery test_events.py
+      - name: Point 10
+        run: scripts/drill.sh RB-01
+      - name: Point 7
+        run: scripts/chaos.sh FS-04
+      - name: Point 15
+        run: scripts/chaos.sh FS-01
+      - if: failure()
+        run: |
+          docker compose --profile core --profile obs ps -a
+          docker compose --profile core logs --no-color --tail 300 | cut -c1-500

@@ -11,6 +11,7 @@ const people = new SharedArray("people", () => JSON.parse(open("/work/load.json"
 const accounts = new SharedArray("accounts", () => JSON.parse(open("/work/load.json")).accounts);
 const SITE = __ENV.SITE || "http://gateway:8080";
 const [SCALE, TIME, LABEL, MOST] = [Number(__ENV.SCALE || 1), Number(__ENV.TIME || 1), __ENV.LABEL, Number(__ENV.USERS || 400)];
+const ALL = Math.min(MOST, people.length); // two virtual users with the same person would end each other's session
 const rate = (n) => Math.max(1, Math.round(n * SCALE));
 const long = (seconds) => `${Math.max(1, Math.round(seconds * TIME))}s`;
 const room = { preAllocatedVUs: Math.min(100, MOST), maxVUs: MOST, timeUnit: "1s" };
@@ -27,7 +28,7 @@ const PROFILES = {
   retry: { load: { ...steady(150, 600), exec: "retry" } },
   hot: { load: { ...steady(150, 600), exec: "hot" } },
   // All virtual users from the start. The people of one that never starts would send nothing
-  mixed: { load: { ...steady(150, 3600), preAllocatedVUs: MOST, exec: "mixed" } },
+  mixed: { load: { ...steady(150, 3600), preAllocatedVUs: ALL, maxVUs: ALL, exec: "mixed" } },
 };
 if (!PROFILES[__ENV.PROFILE]) throw new Error(`PROFILE must be one of ${Object.keys(PROFILES).join(", ")}`);
 export const options = {
