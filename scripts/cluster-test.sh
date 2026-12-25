@@ -78,7 +78,9 @@ inside "python tools/simulator/live.py rules off && python tools/simulator/live.
 k exec -i tester -c k6 -- sh -c 'cat > /work/workload.js' <tools/simulator/workload.js
 label="$what-$(date +%m%d%H%M%S)"
 time=0.8; [ -z "$new" ] || time=2 # of 10 minutes
-rate=0.03; [ "$what" != scale ] || rate=0.06 # of 500 per second
+# Of 500 per second. 20 per second is enough to need more copies. At 30, the queue of one machine with 4 processors
+# grows until requests are refused, whatever the number of copies is: that is a test of overload. SCALE_RATE=0.06 runs it
+rate=0.03; [ "$what" != scale ] || rate=${SCALE_RATE:-0.04}
 k exec tester -c k6 -- k6 run --quiet -e PROFILE=constant -e SCALE=$rate -e TIME=$time -e LABEL="$label" /work/workload.js & load=$!
 # Pods that go take their logs with them, so this looks while they exist: connections of the database, and what failed
 watching() {
