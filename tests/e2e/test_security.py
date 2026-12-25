@@ -1,6 +1,8 @@
 """Attacks on the running system through the gateway. The names of the threats are in docs/threat-model."""
 
+import os
 import re
+import time
 import uuid
 from pathlib import Path
 from typing import Any
@@ -104,3 +106,36 @@ async def test_t10_large_requests_are_refused() -> None:
             for path in ("/api/v1/transactions", "/api/v1/notifications"):
                 answer = await ana.get(path, limit=limit)
                 assert answer.status_code == 422, f"{path}?limit={limit}: {answer.status_code}"
+
+
+# What must never be in telemetry: addresses, tokens, password hashes, connection strings, numbers of accounts
+PRIVATE = r'@example|eyJ[A-Za-z0-9_-]{10}|Bearer [A-Za-z0-9]|\$argon2|postgresql://[^ ]*:[^ ]*@|"account_number"'
+
+
+async def test_t08_no_collected_line_or_trace_holds_personal_data_or_secrets() -> None:
+    """Everything that this whole test run left in Loki and Tempo, not only the lines of one request."""
+    async with httpx.AsyncClient(base_url=GATEWAY, timeout=20) as gateway:
+        await customer(gateway, await administrator(gateway))
+    async with httpx.AsyncClient(timeout=30) as http:
+
+        async def lines(query: str) -> list[str]:
+            answer = await http.get(
+                "http://loki:3100/loki/api/v1/query_range", params={"query": query, "since": "1h", "limit": 100}
+            )
+            assert answer.status_code == 200, answer.text
+            return [line for stream in answer.json()["data"]["result"] for _, line in stream["values"]]
+
+        async def signed_in() -> bool | None:
+            return True if await lines('{service_name="identity-service"} |= "/api/v1/auth/login"') else None
+
+        await until(signed_in, 45)
+        assert not await lines(f'{{service_name=~".+"}} |~ `{PRIVATE}`')
+        tempo = os.environ.get("DTPS_TEMPO")
+        if tempo:
+            now = int(time.time())
+            found = await http.get(f"{tempo}/api/search", params={"limit": 200, "start": now - 3600, "end": now})
+            traces = [t["traceID"] for t in found.json()["traces"]]
+            assert len(traces) > 20
+            for trace in traces:
+                text = (await http.get(f"{tempo}/api/traces/{trace}")).text
+                assert not re.search(PRIVATE, text), f"trace {trace}"

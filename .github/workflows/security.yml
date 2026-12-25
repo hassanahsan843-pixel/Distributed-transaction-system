@@ -11,6 +11,17 @@ permissions:
   contents: read
 
 jobs:
+  pages:
+    # Python libraries are checked with every change (pr.yml). Here are those of the web pages
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: |
+          node=$(sed -n 's/^NODE_IMAGE=//p' infrastructure/docker/images.env)
+          docker run --rm -v "$PWD/apps:/apps" -w /apps "$node" sh -c "npm install --silent --global pnpm@12.30.1 && pnpm audit --prod --audit-level high && pnpm audit --audit-level critical"
+
   images:
     # Only weaknesses that somebody has already corrected can be acted on. The others are listed and do not fail
     runs-on: ubuntu-24.04
