@@ -42,8 +42,8 @@ own() { printf "dtps-%s:$1\n" "${services[@]}" web; }
 smoke() {
   local site=https://localhost:8443 password token code
   ask() { curl -sk --max-time 15 --retry 5 --retry-all-errors --retry-delay 2 "$@"; }
-  ask "$site/" | grep -q 'id="root"' || { echo "the page of customers does not load"; return 1; }
-  ask "$site/api/v1/health" | grep -q ok || { echo "the gateway does not answer"; return 1; }
+  ask "$site/" | grep 'id="root"' >/dev/null || { echo "the page of customers does not load"; return 1; }
+  ask "$site/api/v1/health" | grep ok >/dev/null || { echo "the gateway does not answer"; return 1; }
   password=$(kubectl -n dtps-app get secret dtps-identity-setup -o jsonpath='{.data.dtps_admin_password}' | base64 -d)
   # The password goes through standard input, so it is not in the list of processes
   token=$(printf '{"email":"admin@dtps.local","password":"%s"}' "$password" | ask -H 'Content-Type: application/json' --data-binary @- "$site/api/v1/auth/login" |
@@ -59,7 +59,7 @@ smoke() {
 case ${1:-} in
   up)
     echo "${2:-staging}" > "$folder/$name.environment"
-    kind get clusters 2>/dev/null | grep -qx "$name" || kind create cluster --name "$name" --config "$here/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 3m
+    kind get clusters 2>/dev/null | grep -x "$name" >/dev/null || kind create cluster --name "$name" --config "$here/kind.yaml" --kubeconfig "$KUBECONFIG" --wait 3m
     kind get kubeconfig --name "$name" > "$KUBECONFIG"; chmod 600 "$KUBECONFIG"
     kubectl apply -f "$here/namespaces.yaml" >/dev/null
     if [ -n "${REGISTRY_LOGIN:-}" ]; then # user:password, read from the environment only
@@ -85,7 +85,7 @@ case ${1:-} in
     helm upgrade --install traefik traefik --repo https://traefik.github.io/charts --version 43.4.0 -n dtps-ingress -f "$here/traefik.yaml" \
       --set "image.tag=$(image INGRESS_IMAGE | sed 's/^traefik://')" --wait --timeout 5m >/dev/null
     kubectl apply -f https://github.com/kubernetes-sigs/metrics-server/releases/download/v0.9.2/components.yaml >/dev/null
-    kubectl -n kube-system get deployment metrics-server -o yaml | grep -q kubelet-insecure-tls ||
+    kubectl -n kube-system get deployment metrics-server -o yaml | grep kubelet-insecure-tls >/dev/null ||
       kubectl -n kube-system patch deployment metrics-server --type=json -p '[{"op":"add","path":"/spec/template/spec/containers/0/args/-","value":"--kubelet-insecure-tls"}]' >/dev/null
     say "ingress and processor measurements"
     kubectl -n dtps-obs create configmap dashboards --from-file=infrastructure/monitoring/dashboards --dry-run=client -o yaml | kubectl apply --server-side -f - >/dev/null

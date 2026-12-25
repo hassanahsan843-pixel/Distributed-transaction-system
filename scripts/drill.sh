@@ -46,7 +46,7 @@ case $book in
     grep -q "^1 balances differed" "$log.done" || fail "one balance should be corrected"
     docker compose start transaction >/dev/null 2>&1
     until_ 90 "people send money again" moves
-    scripts/simulate.sh compare | grep -q "status: PASSED" || fail "the comparison still finds something"
+    scripts/simulate.sh compare | grep "status: PASSED" >/dev/null || fail "the comparison still finds something"
     say "the comparison passes"
     [ "$(root reporting "SELECT count(*) FROM audit.audit_logs WHERE action = 'balance.recalculate'")" = 1 ] || fail "nothing in the audit log"
     ;;

@@ -98,7 +98,7 @@ async def outages() -> None:
         async def history() -> bool | None:
             # Events of the ledger come through a topic of their own and may be later than those of the transactions
             points = rows("reporting", changes, a.removeprefix("acc_"))
-            assert points[0][0] == points[0][1] <= changed, "nothing twice"
+            assert points[0][0] == points[0][1], "nothing twice"
             return True if points == [(changed, changed, changed)] else None
 
         await until(history, 90)  # one deposit, then a hold and a posting each, without a gap

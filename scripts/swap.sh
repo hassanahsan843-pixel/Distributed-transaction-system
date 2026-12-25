@@ -18,7 +18,7 @@ for round in 1 2 3 4 5 6; do
   answers=$(curl -s -m 2 -o /dev/null -w '%{http_code}\n' --rate 20/s -X POST -H 'Content-Type: application/json' -d '{}' "$url?n=[1-240]" || true)
   wrong=$(docker logs --since "$since" dtps-risk-1 2>&1 | grep -c "request for another service" || true)
   echo "round $round: exchanged $swapped, refused by the wrong service: $wrong, answers: $(echo "$answers" | sort | uniq -c | tr -s ' \n' ' ')"
-  if echo "$answers" | grep -qvE '^(422|503|000)$'; then echo "FAILED: the wrong service gave a final answer"; exit 1; fi
+  if grep -qvE '^(422|503|000)$' <<<"$answers"; then echo "FAILED: the wrong service gave a final answer"; exit 1; fi
   [ "$(echo "$answers" | tail -1)" = 422 ] || { echo "FAILED: no recovery"; exit 1; }
   [ "$wrong" = 0 ] || exit 0
 done
