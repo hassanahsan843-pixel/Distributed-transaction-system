@@ -277,10 +277,11 @@ async def test_following_up(bank: Bank) -> None:
         assert (await change(accepted, "RESOLVED"))[1]["code"] == "INVALID_STATUS"
 
         # An accepted case stays quiet until its figures change
-        await compare(app)
+        run = await compare(app, "RECOVERY")
+        assert (run.status, run.checks["R1"]) == ("PASSED", 1), "counted, but it cannot block a restore for ever"
         assert (await only())["id"] == case["id"]
         as_owner(bank.ledger, BALANCES.format("posted = posted + 1", "a"), a=decode("acc", a))
-        await compare(app)
+        assert (await compare(app)).status == "DISCREPANCIES"
         assert (await only(status="OPEN"))["actual"] == {"posted": "102.0000"}
         assert [e["data"]["action"] for e in await app.events("audit.recorded")] == [
             "reconciliation.run", "reconciliation.follow_up", "reconciliation.follow_up",

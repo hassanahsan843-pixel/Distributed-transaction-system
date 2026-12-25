@@ -22,6 +22,7 @@ until_() { # seconds, what, command...
 }
 fires() { [ "$(ask "count(ALERTS{alertname=\"$1\",alertstate=\"firing\"})")" -gt 0 ]; }
 quiet() { [ "$(ask "count(ALERTS{alertname=\"$1\",alertstate=\"firing\"})")" = 0 ]; }
+idle() { [ "$(root transaction "SELECT count(*) FROM saga_instances WHERE status IN ('RUNNING','COMPENSATING')")" = 0 ]; }
 moves() { # transfers complete now
   local a b; a=$(root transaction "SELECT count(*) FROM transactions WHERE status = 'COMPLETED'"); sleep 5
   b=$(root transaction "SELECT count(*) FROM transactions WHERE status = 'COMPLETED'"); [ "$b" -gt "$a" ]
@@ -35,13 +36,15 @@ until_ 60 "people send money" moves
 
 case $book in
   RB-01)
+    # Without new transfers, or a transfer of this account would note the wrong balance in an entry for ever (VERSION_GAP)
+    docker compose stop transaction >/dev/null 2>&1; say "no new transfers"
+    until_ 60 "nothing is on its way" idle
     account=$(root ledger "SELECT ledger_account_id FROM balance_projections WHERE posted > 100 ORDER BY 1 LIMIT 1")
     root ledger "UPDATE balance_projections SET posted = posted + 1000 WHERE ledger_account_id = '$account'" >/dev/null; say "somebody changed a balance"
     found=$(scripts/simulate.sh compare); echo "$found" | cut -c1-400
     grep -q "BALANCE_MISMATCH" <<<"$found" || fail "the comparison did not find it"
     until_ 120 "the alert fires" fires LedgerInvariantBroken
     [ "$(asked ledger 1 | wc -l)" -gt 5 ] || fail "the entries are not shown"
-    docker compose stop transaction >/dev/null 2>&1; say "no new transfers"
     docker compose run --rm --no-deps ledger recalculate | tee "$log.done"
     grep -q "^1 balances differed" "$log.done" || fail "one balance should be corrected"
     docker compose start transaction >/dev/null 2>&1

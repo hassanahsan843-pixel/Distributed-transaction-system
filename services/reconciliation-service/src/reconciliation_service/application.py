@@ -25,6 +25,7 @@ from reconciliation_service.domain import GRACE, OVERLAP, SEVERITY, Difference
 log = logging.getLogger(__name__)
 PRODUCER = "reconciliation-service"
 type Trigger = Literal["SCHEDULED", "MANUAL", "RECOVERY"]
+type Remembered = Literal["NEW", "KNOWN", "ACCEPTED"]
 LAST_SUCCESS = Gauge("reconciliation_last_success_timestamp", "Time of the last run that could compare everything")
 OPEN = Gauge("reconciliation_discrepancies_open", "Discrepancies that nobody has closed", ["severity"])
 SECONDS = Histogram("reconciliation_run_seconds", "Duration of a run", buckets=(0.1, 0.5, 1, 5, 15, 60, 300, 900))
@@ -116,18 +117,21 @@ class Reconciliation:
     async def _finish(self, run: Row[Any], scope: Scope, found: Found) -> None:
         differences = [d for check in found.values() for d in check]
 
-        async def work(connection: AsyncConnection) -> None:
-            new = [d for d in differences if await self._remember(connection, run.id, d)]
+        async def work(connection: AsyncConnection) -> int:
+            kinds = [await self._remember(connection, run.id, d) for d in differences]
+            # What a person has accepted counts in `checks`, but does not fail every run from now on. Otherwise one old
+            # entry that nobody may change would hide new problems, and no restore could be finished any more
+            passed = all(kind == "ACCEPTED" for kind in kinds)
             checks = {"scope": "FULL" if scope.since is None else "CHANGES"} | {k: len(v) for k, v in found.items()}
-            await self._end(connection, run, "DISCREPANCIES" if differences else "PASSED", checks, len(new))
+            await self._end(connection, run, "PASSED" if passed else "DISCREPANCIES", checks, kinds.count("NEW"))
+            return len(kinds) - kinds.count("ACCEPTED")
 
-        await self._db.run(work)
-        if differences:
-            log.error("the records do not agree", extra={"count": len(differences)})
+        if open_ := await self._db.run(work):
+            log.error("the records do not agree", extra={"count": open_})
 
     @staticmethod
-    async def _remember(connection: AsyncConnection, run: UUID, difference: Difference) -> bool:
-        """One open case for each problem. True if it is new."""
+    async def _remember(connection: AsyncConnection, run: UUID, difference: Difference) -> Remembered:
+        """One open case for each problem."""
         values = {
             "fingerprint": difference.fingerprint,
             "expected": json.dumps(dict(difference.expected)),
@@ -141,7 +145,7 @@ class Reconciliation:
             **values,
         )
         if accepted:
-            return False
+            return "ACCEPTED"
         row = (
             await execute(
                 connection,
@@ -162,7 +166,7 @@ class Reconciliation:
             )
         ).one()
         if row.first_run_id != run:
-            return False
+            return "KNOWN"
         data = {
             "discrepancy_id": str(row.id),
             "run_id": str(run),
@@ -174,7 +178,7 @@ class Reconciliation:
             connection,
             Event("reconciliation.discrepancy_detected", PRODUCER, "discrepancy", row.id, 1, data, None, key=run),
         )
-        return True
+        return "NEW"
 
     async def _fail(self, run: Row[Any], error: str) -> None:
         async def work(connection: AsyncConnection) -> None:

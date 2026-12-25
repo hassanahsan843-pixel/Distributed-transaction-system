@@ -1526,7 +1526,7 @@ R1 to R4, R7 and R10 run inside one `REPEATABLE READ` snapshot of `ledger_db`, s
 
 The service reads the views of `recon_v1` through the role `recon_reader`, which has no other rights. The row with status `RUNNING` is also the order to carry the run out, so a crash loses nothing. A run by a person or after a recovery is always full, and the schedule makes the first run after 02:00 UTC full. "Changed" is found through the primary keys, because identifiers contain their time of creation. One check stores at most 1,000 discrepancies in a run. A discrepancy that was `ACCEPTED` is not reported again while its figures stay the same. A `RECOVERY` run takes the newest time found in the restored databases instead of the clock.
 
-If a source cannot be read, the run is `FAILED`, never `PASSED`. R8 reports a transaction that has not moved for 15 minutes, or 24 hours and 15 minutes under review.
+If a source cannot be read, the run is `FAILED`, never `PASSED`. A difference that a person has accepted still counts in the result of its check, but the run is `PASSED` if there is nothing else. As soon as its figures change, it is a new case. R8 reports a transaction that has not moved for 15 minutes, or 24 hours and 15 minutes under review.
 
 Testing needs a corrupted ledger, which the constraints prevent. Tests therefore disable triggers as the owner role, in a throwaway database only.
 
