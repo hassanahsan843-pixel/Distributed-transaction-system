@@ -8,13 +8,17 @@ from pathlib import Path
 
 import yaml
 
+PARTS = [
+    "identity", "account", "ledger", "transaction", "notification", "reporting", "risk", "reconciliation", "web",
+]  # fmt: skip
 NAMES = {"3": "HIGH", "2": "MEDIUM", "1": "low", "0": "information"}
 
 
 def main(folder: Path, accepted_file: Path) -> None:
     accepted = {str(a["id"]): a["reason"] for a in yaml.safe_load(accepted_file.read_text("utf-8")) or []}
     bad = False
-    for path in sorted(folder.glob("*.json")):
+    for name in PARTS:
+        path = folder / f"{name}.json"
         for site in json.loads(path.read_text("utf-8"))["site"]:
             for alert in site["alerts"]:
                 rule = str(alert["pluginid"])
