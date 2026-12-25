@@ -67,7 +67,7 @@ jobs:
           END
           chmod +x /tmp/pg
           /tmp/pg -q -c "ALTER SYSTEM SET shared_preload_libraries = 'pg_stat_statements'" -c "ALTER SYSTEM SET track_io_timing = on"
-          docker compose restart postgres && docker compose up -d --wait
+          docker compose --profile core restart postgres && docker compose --profile core up -d --wait
           /tmp/pg -q -c "CREATE EXTENSION IF NOT EXISTS pg_stat_statements"
       # Warm caches and connections would otherwise be measured as a part of the shape
       - run: scripts/simulate.sh load constant 0.03 0.1

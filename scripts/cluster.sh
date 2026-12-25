@@ -43,8 +43,8 @@ own() { printf "dtps-%s:$1\n" "${services[@]}" web; }
 # Not all at once: 50 processes that start together take the processors from the requests. Who is called comes before the caller
 stages=("identity account" "ledger risk" transaction "notification reporting" "reconciliation web")
 in_stages() { # tag
-  local -A old; local service stage migrate=true
-  for service in "${services[@]}" web; do old[$service]=$(kubectl -n dtps-app get deployment "$service" -o jsonpath='{.spec.template.spec.containers[0].image}') || return 1; done
+  local -A old; local service stage space migrate=true
+  for service in "${services[@]}" web; do space=dtps-app; [ "$service" != web ] || space=dtps-edge; old[$service]=$(kubectl -n $space get deployment "$service" -o jsonpath='{.spec.template.spec.containers[0].image}') || return 1; done
   for stage in "${stages[@]}"; do
     for service in $stage; do unset "old[$service]"; done
     local keep=(); for service in "${!old[@]}"; do keep+=(--set-string "keep.$service=${old[$service]}"); done
