@@ -4,6 +4,7 @@ Called by scripts/simulate.sh with one of these:
 
 seed      registers people, confirms their addresses, opens accounts and pays in. Continues where it stopped
 tokens    signs in the people who will send money during a load test
+compare   one reconciliation run. Prints its result and what it found
 settle    waits for the end of all work, then checks invariants, analytics and reconciliation
 """
 
@@ -257,16 +258,31 @@ async def settle(label: str) -> None:
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=60) as http:
         await reset_limits()
         finance = await employee(http, await administrator(http), "FINANCE")
-        await asyncio.sleep(20)  # a run looks only at what is older than a few seconds
-        run = (await finance.post("/api/v1/admin/reconciliation/run")).json()
-        began = time.monotonic()
-        while run.get("status") == "RUNNING" and time.monotonic() - began < 900:
-            await asyncio.sleep(2)
-            run = (await finance.get(f"/api/v1/admin/reconciliation/{run['id']}")).json()
+        run = await reconciliation(finance)
     print("reconciliation:", json.dumps(run))
     if left or violations or not agree or run.get("status") != "PASSED":
         sys.exit("NOT PASSED")
     print("PASSED")
+
+
+async def reconciliation(finance: Person) -> dict[str, Any]:
+    await asyncio.sleep(20)  # a run looks only at what is older than a few seconds
+    run: dict[str, Any] = (await finance.post("/api/v1/admin/reconciliation/run")).json()
+    began = time.monotonic()
+    while run.get("status") == "RUNNING" and time.monotonic() - began < 900:
+        await asyncio.sleep(2)
+        run = (await finance.get(f"/api/v1/admin/reconciliation/{run['id']}")).json()
+    return run
+
+
+async def compare() -> None:
+    async with httpx.AsyncClient(base_url=GATEWAY, timeout=20) as http:
+        finance = await employee(http, await administrator(http), "FINANCE")
+        run = await reconciliation(finance)
+        found = (await finance.get("/api/v1/admin/reconciliation/discrepancies", status="OPEN")).json()["items"]
+    print("status:", run.get("status"))
+    for each in found:
+        print("open:", each["type"], json.dumps(each))
 
 
 def main() -> None:
@@ -277,6 +293,8 @@ def main() -> None:
             asyncio.run(tokens(int(senders)))
         case ["rules", state]:
             frequency_rules(state == "on")
+        case ["compare"]:
+            asyncio.run(compare())
         case ["settle", label]:
             asyncio.run(settle(label))
         case _:

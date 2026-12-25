@@ -213,6 +213,28 @@ async def test_expired_hold_gives_money_back_and_cannot_be_posted(ledger: Ledger
     assert (await ledger.app.events("ledger.balance_changed"))[-1]["data"]["cause"] == "HOLD_EXPIRED"
 
 
+async def test_changed_balances_are_calculated_from_the_entries_again(ledger: Ledger) -> None:
+    a, b, c = await ledger.account("50.00"), await ledger.account("20.00"), await ledger.account("5.00")
+    await ledger.hold(a, "30.00")
+    change = (
+        "UPDATE balance_projections SET posted = posted + :posted, held = held + :held WHERE ledger_account_id = :id"
+    )
+    cases = ledger.app.resources.extra["ledger"]
+    assert await cases.recalculate() == []
+    await ledger.app.change(change, posted=1000, held=-10, id=a)
+    # Transfers go on at the same time, and none of them may be lost
+    sent = [ledger.transfer(b, c, "1.00") for _ in range(8)]
+    done, again, *_ = await asyncio.gather(cases.recalculate(), cases.recalculate(), *sent)
+    assert [account for account, _ in done + again] == [a], "corrected once"
+    assert [await ledger.balance(x) for x in (a, b, c)] == [("50.00", "30.00"), ("12.00", "0.00"), ("13.00", "0.00")]
+    (record,) = await ledger.app.events("audit.recorded")
+    assert (record["data"]["action"], record["data"]["target_id"]) == ("balance.recalculate", encode("acc", a))
+    # Entries that cannot cover the holds need a person
+    await ledger.app.change("UPDATE holds SET amount = 60 WHERE ledger_account_id = :id", id=a)
+    ((account, result),) = await cases.recalculate()
+    assert (account, result[:13]) == (a, "NOT corrected")
+
+
 async def test_concurrent_transfers_never_overspend(ledger: Ledger) -> None:
     """CC-01 and CC-02 at the ledger"""
     a, b = await ledger.account("100.00"), await ledger.account()

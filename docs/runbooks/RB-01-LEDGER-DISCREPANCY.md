@@ -36,7 +36,10 @@ SELECT e.journal_id, j.transaction_id, j.journal_type, e.side, e.amount, j.poste
 2. Set the case to `INVESTIGATING` with a note, so that nobody works on it twice.
 3. Follow the transaction in **Administration → Audit log** by its identifier. The audit log shows every step and who asked for it.
 4. Find the cause before you correct anything. If data was changed from outside, treat it as a security incident and keep the server as it is.
-5. Correct the money with a reversal or an adjustment. A stored balance that differs from its entries is a defect of the program: fix the program first.
+5. Correct the money with a reversal or an adjustment. A stored balance that differs from its entries is a defect of the program, or somebody changed it: remove the cause first.
+   Then `docker compose run --rm --no-deps ledger recalculate` calculates such balances from the entries again. It can run
+   while people send money, and it writes to the audit log. The curve in the customer application is right again after the
+   next transfer of this account.
 6. Close the case as `RESOLVED`, or `ACCEPTED` with the reason.
 
 ## Verification

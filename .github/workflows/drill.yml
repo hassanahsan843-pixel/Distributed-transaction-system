@@ -1,0 +1,38 @@
+# Task 8.6: the runbooks are carried out while people send money. Other books have their own tests: RB-04 and RB-05 the
+# recovery tests, RB-06 the restore, RB-08 the model tests, RB-09 the cluster tests, RB-10 the rotation test
+name: Drill
+
+on:
+  workflow_dispatch:
+  schedule: [{ cron: "17 4 * * 6" }]
+  push:
+    branches: ["drill/**"]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: drill-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  book:
+    name: ${{ matrix.book }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      matrix:
+        book: [RB-01, RB-02, RB-03, RB-07]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with: { persist-credentials: false }
+      - run: docker compose --profile core up -d --wait
+      - run: docker compose --env-file infrastructure/docker/images.env -f tools/toolchain-check/compose.yaml build check ml
+      - run: scripts/simulate.sh seed 400
+      - run: scripts/drill.sh "$BOOK"
+        env: { BOOK: "${{ matrix.book }}" }
+      - if: failure()
+        run: |
+          docker compose --profile core ps
+          docker compose --profile core logs --no-color --tail 2000 | grep -E '"level": "(WARNING|ERROR|CRITICAL)"' | cut -c1-500 | tail -60

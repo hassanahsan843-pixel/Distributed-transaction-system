@@ -3,6 +3,7 @@
 #   scripts/simulate.sh seed [people] [accounts]      10000 people with 20000 accounts by default. Continues where it stopped
 #   scripts/simulate.sh load PROFILE [SCALE] [TIME]    constant ramp spike burst soak retry hot mixed (Blueprint 9.3)
 #       SCALE changes all rates and TIME the duration: "load constant 0.1 0.5" is 50 per second for 5 minutes
+#   scripts/simulate.sh compare                       one reconciliation run
 #   SENDERS=n   how many people send (default 1000)
 # After a load, everything must have ended, and invariants, analytics and reconciliation must agree. Otherwise it ends with 1.
 set -euo pipefail
@@ -40,6 +41,7 @@ case ${1:-} in
     fi
     live seed
     ;;
+  compare) live compare ;;
   load)
     profile=${2:?name a profile} scale=${3:-1} time=${4:-1}
     label="$profile-$(date +%m%d%H%M%S)"
@@ -66,5 +68,5 @@ case ${1:-} in
     [ $code = 0 ] || echo "NOT PASSED"
     exit $code
     ;;
-  *) sed -n '2,8p' "$0"; exit 2 ;;
+  *) sed -n '2,9p' "$0"; exit 2 ;;
 esac

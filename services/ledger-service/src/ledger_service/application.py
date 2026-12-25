@@ -11,6 +11,7 @@ from decimal import Decimal
 from typing import Any, Literal
 from uuid import UUID
 
+from dtps_kit import audit
 from dtps_kit.auth import Principal
 from dtps_kit.db import Database, execute, fetch_all, fetch_one
 from dtps_kit.errors import ApiError, not_found
@@ -477,6 +478,59 @@ class Ledger:
                 return "BALANCE_NOT_ZERO"
             await execute(connection, "UPDATE ledger_accounts SET status = 'CLOSED' WHERE id = :id", id=account_id)
             return "CLOSED"
+
+    async def recalculate(self) -> list[tuple[UUID, str]]:
+        """Corrects stored balances that differ from their entries and holds, for example after someone changed them
+        around the program (RB-01). The entries are never touched. Returns each account and what was done.
+        """
+        different = """SELECT b.ledger_account_id AS id, b.posted, b.held, e.total AS entries, h.total AS holds
+              FROM balance_projections b
+             CROSS JOIN LATERAL (SELECT coalesce(sum(CASE side WHEN 'CREDIT' THEN amount ELSE -amount END), 0) AS total
+                                   FROM journal_entries WHERE ledger_account_id = b.ledger_account_id) e
+             CROSS JOIN LATERAL (SELECT coalesce(sum(amount), 0) AS total FROM holds
+                                  WHERE ledger_account_id = b.ledger_account_id AND status = 'ACTIVE') h
+             WHERE (b.posted, b.held) IS DISTINCT FROM (e.total, h.total)"""
+        async with self._db.transaction() as connection:
+            suspects = await fetch_all(connection, f"{different} ORDER BY id")
+        done = []
+        for suspect in suspects:
+            async with self._db.transaction() as connection:
+                # With both locks no command can change this account. What it changed before is visible now
+                for table, column in (("ledger_accounts", "id"), ("balance_projections", "ledger_account_id")):
+                    statement = f"SELECT 1 FROM {table} WHERE {column} = :id FOR UPDATE"  # noqa: S608  constant names
+                    await execute(connection, statement, id=suspect.id)
+                row = await fetch_one(connection, f"{different} AND b.ledger_account_id = :id", id=suspect.id)
+                if row is None:
+                    continue
+                if row.entries < row.holds:
+                    done.append(
+                        (row.id, f"NOT corrected: holds of {row.holds} are more than the entries, {row.entries}")
+                    )
+                    continue
+                await execute(
+                    connection,
+                    """UPDATE balance_projections
+                          SET posted = :posted, held = :held, version = version + 1, updated_at = now()
+                        WHERE ledger_account_id = :id""",
+                    posted=row.entries,
+                    held=row.holds,
+                    id=row.id,
+                )
+                amounts = {
+                    "posted": {"before": str(row.posted), "after": str(row.entries)},
+                    "held": {"before": str(row.held), "after": str(row.holds)},
+                }
+                await audit.record(
+                    connection,
+                    PRODUCER,
+                    Principal("SERVICE", service=PRODUCER),
+                    "balance.recalculate",
+                    "account",
+                    row.id,
+                    details=amounts,
+                )
+                done.append((row.id, f"posted {row.posted} -> {row.entries}, held {row.held} -> {row.holds}"))
+        return done
 
     # Queries
 
