@@ -169,7 +169,7 @@ spec:
       projected: { defaultMode: 0440, sources: [$sources{ secret: { name: dtps-topics, items: [{ key: passwords.json, path: topics/passwords.json }] } }, { secret: { name: dtps-identity-setup, items: [{ key: dtps_admin_password, path: identity-setup/dtps_admin_password }] } }] }
 END
     kubectl -n dtps-app wait --for=condition=Ready pod/tester --timeout=180s >/dev/null
-    git ls-files -z tests tools shared pyproject.toml | xargs -0 tar -cf - | kubectl -n dtps-app exec -i tester -c tester -- tar -xf - -C /source
+    git ls-files -z tests tools shared pyproject.toml docs/runbooks infrastructure/monitoring/dashboards | xargs -0 tar -cf - | kubectl -n dtps-app exec -i tester -c tester -- tar -xf - -C /source
     ;;
   kubectl) shift; kubectl "$@" ;;
   down) kind delete cluster --name "$name" --kubeconfig "$KUBECONFIG" ;;

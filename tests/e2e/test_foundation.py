@@ -158,8 +158,8 @@ async def test_flood_from_one_address_is_limited(http: httpx.AsyncClient) -> Non
     seconds = time.monotonic() - started
     codes = [code for part in parts for code in part]
     assert set(codes) == {200, 429}
-    # A burst of 200, and 100 more each second
-    assert codes.count(200) <= 200 + 100 * (seconds + 1)
+    # A burst of 200, and 100 more each second. Each gateway counts for itself
+    assert codes.count(200) <= int(os.environ.get("DTPS_GATEWAYS", "1")) * (200 + 100 * (seconds + 1))
     refused = [r for r in [await http.get("/api/v1/health") for _ in range(5)] if r.status_code == 429]
     assert all(r.json()["code"] == "RATE_LIMITED" and r.headers["retry-after"] == "1" for r in refused)
     await asyncio.sleep(2.5)

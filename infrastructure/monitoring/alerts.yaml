@@ -1,4 +1,6 @@
 # Alerts of Blueprint 15.5. `promtool test rules` runs alerts_test.yaml against them
+# A process that has ended reports nothing, so its number is missing and not too high. Where only one process measures
+# something, `absent_over_time` makes silence an alert as well
 groups:
   - name: money
     rules:
@@ -8,20 +10,20 @@ groups:
         annotations: { summary: "Records of money do not agree" }
       - alert: ReconciliationStale
         # Zero means that this process has not finished a run yet, for example after a restart
-        expr: time() - max(reconciliation_last_success_timestamp) > 900
+        expr: time() - max(reconciliation_last_success_timestamp) > 900 or absent_over_time(reconciliation_last_success_timestamp[5m])
         for: 5m
         labels: { severity: critical, runbook: RB-01 }
         annotations: { summary: "The records of money have not been compared for 15 minutes" }
       - alert: BackupStale
-        expr: time() - max(backup_last_success_timestamp) > 26 * 3600 or max(backup_wal_waiting) > 0 and time() - max(backup_wal_last_upload_timestamp) > 300
+        expr: time() - max(backup_last_success_timestamp) > 26 * 3600 or max(backup_wal_waiting) > 0 and time() - max(backup_wal_last_upload_timestamp) > 300 or absent_over_time(backup_last_success_timestamp[5m])
         for: 5m
         labels: { severity: critical, runbook: RB-06 }
-        annotations: { summary: "The newest backup is too old" }
+        annotations: { summary: "The newest backup is too old, or nobody makes one" }
       - alert: SagaStuck
-        expr: max(saga_oldest_open_seconds) > 120
+        expr: max(saga_oldest_open_seconds) > 120 or absent_over_time(saga_oldest_open_seconds[2m])
         for: 30s
         labels: { severity: critical, runbook: RB-02 }
-        annotations: { summary: "A transfer has not moved on for 2 minutes" }
+        annotations: { summary: "A transfer has not moved on for 2 minutes, or nobody works on transfers" }
       - alert: TransactionFailureRateHigh
         expr: sum(rate(transaction_status_total{status="FAILED"}[5m])) / sum(rate(transaction_status_total{status=~"COMPLETED|FAILED|REJECTED"}[5m])) > 0.01
         for: 5m

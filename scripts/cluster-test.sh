@@ -19,7 +19,15 @@ scripts/cluster.sh tester; say "the tester is inside"
 
 if [ "$what" = e2e ]; then
   inside "python tests/kubernetes/access.py"
-  inside "DTPS_TEMPO=http://tempo:3200 pytest -p no:cacheprovider -q --tb=short -m e2e tests/e2e"
+  # The pod is behind the ingress, and the gateway believes the ingress. So one test is made from outside instead, below
+  inside "DTPS_TEMPO=http://tempo:3200 DTPS_GATEWAYS=2 pytest -p no:cacheprovider -q --tb=short -m e2e tests/e2e --deselect tests/e2e/test_foundation.py::test_client_cannot_choose_its_address"
+  sleep 61 # the limit of sign-ins counts for a minute
+  codes=$(for i in 1 2 3 4 5 6 7; do
+    curl -sk -o /dev/null -w '%{http_code} ' -H "X-Client-IP: 9.9.9.$i" -H "X-Forwarded-For: 8.8.8.$i" -H 'Content-Type: application/json' \
+      -d '{"email":"nobody@example.com","password":"xxxxxxxxxxxx"}' https://localhost:8443/api/v1/auth/login
+  done)
+  [ "$codes" = "401 401 401 401 401 429 429 " ] || { echo "a client could choose its address: $codes"; exit 1; }
+  say "a client cannot choose its address: $codes"
   exit
 fi
 

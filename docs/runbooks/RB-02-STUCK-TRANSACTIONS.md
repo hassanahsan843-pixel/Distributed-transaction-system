@@ -10,7 +10,8 @@ Customers see `PROCESSING` for longer than usual, and their money is reserved bu
 
 ## First checks
 
-1. **Grafana → Platform:** is a service down? Then go to [RB-03](RB-03-API-PROBLEMS.md) first. Stuck workflows go on by themselves once it is back.
+1. **Grafana → Platform:** is a service down? If it is `transaction-background`, nobody works on the workflows: start it, see below.
+   Another one? Then go to [RB-03](RB-03-API-PROBLEMS.md) first. Stuck workflows go on by themselves once it is back.
 2. Which step waits, and why?
 
 ```sql
