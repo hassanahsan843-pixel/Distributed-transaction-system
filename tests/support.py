@@ -7,6 +7,7 @@ import random
 import uuid
 from collections.abc import AsyncIterator, Mapping
 from contextlib import asynccontextmanager
+from contextvars import ContextVar
 from dataclasses import dataclass
 from functools import cache
 from pathlib import Path
@@ -17,6 +18,7 @@ import httpx
 import psycopg
 from cryptography.hazmat.primitives import serialization
 from cryptography.hazmat.primitives.asymmetric.ed25519 import Ed25519PrivateKey
+from dtps_kit import audit
 from dtps_kit.bootstrap import create_service_database
 from dtps_kit.consumer import Handler, process
 from dtps_kit.db import execute, fetch_all
@@ -25,6 +27,7 @@ from dtps_kit.service import Resources, Service
 from fastapi import FastAPI
 from identity_service.crypto import SigningKeys
 from psycopg import sql
+from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 POSTGRES = os.environ.get("DTPS_TEST_POSTGRES_URL", "")
 REDIS = os.environ.get("DTPS_TEST_REDIS_URL", "redis://redis:6379/0")
@@ -98,6 +101,57 @@ class Running:
         return [await process(self.resources.db, self.resources.name, self.handlers, r) for r in raw]
 
 
+# Every route that changes something must write an audit record (FR-13). conftest.py looks at this after the last test
+NOT_RECORDED = {
+    "POST /api/v1/accounts/lookup": "changes nothing",
+    "POST /api/v1/auth/refresh": "continues a session whose start is recorded. Only a refused one is recorded",
+    "POST /api/v1/notifications/{notification_id}/read": "only how somebody sees their own messages",
+    "PUT /api/v1/notification-preferences": "only how somebody sees their own messages",
+}
+succeeded: dict[str, bool] = {}  # route -> whether one of its requests wrote an audit record
+_records: ContextVar[list[str] | None] = ContextVar("records", default=None)
+_record = audit.record
+
+
+async def _noted(connection: Any, producer: str, actor: Any, action: str, *args: Any, **more: Any) -> None:
+    await _record(connection, producer, actor, action, *args, **more)
+    if (records := _records.get()) is not None:
+        records.append(action)
+
+
+audit.record = _noted
+
+
+def without_a_record() -> list[str]:
+    return sorted(route for route, recorded in succeeded.items() if not recorded and route not in NOT_RECORDED)
+
+
+def watched(app: ASGIApp) -> ASGIApp:
+    async def call(scope: Scope, receive: Receive, send: Send) -> None:
+        status = 0
+
+        async def outgoing(message: Message) -> None:
+            nonlocal status
+            status = message.get("status", status)
+            await send(message)
+
+        records: list[str] = []
+        token = _records.set(records)
+        try:
+            await app(scope, receive, outgoing)
+        finally:
+            _records.reset(token)
+        changing = scope.get("method") in {"POST", "PUT", "PATCH", "DELETE"} and scope["path"].startswith("/api/")
+        if changing and 200 <= status < 300:
+            route = scope["path"]
+            for name, value in scope.get("path_params", {}).items():
+                route = route.replace(f"/{value}", f"/{{{name}}}")
+            route = f"{scope['method']} {getattr(scope.get('route'), 'path', route)}"
+            succeeded[route] = succeeded.get(route, False) or bool(records)
+
+    return call
+
+
 @asynccontextmanager
 async def running(
     service: Service, transport: httpx.AsyncBaseTransport | None = None, **settings: Any
@@ -120,7 +174,7 @@ async def running(
             resources.extra["keys"] = keys()
         app = service.app(resources)
         # Defects surface as 500 responses, as they do in production
-        own = httpx.ASGITransport(app, raise_app_exceptions=False)
+        own = httpx.ASGITransport(watched(app), raise_app_exceptions=False)
         # Each test has its own address, because limits count by address
         address = ".".join(str(random.randint(1, 250)) for _ in range(4))
         async with httpx.AsyncClient(
