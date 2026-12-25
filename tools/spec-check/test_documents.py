@@ -73,6 +73,18 @@ def test_every_referenced_id_is_defined(prefix: str) -> None:
     assert used <= defined, f"undefined: {sorted(used - defined)}"
 
 
+def test_every_acceptance_criterion_has_evidence_that_exists() -> None:
+    page = ROOT / "docs/ACCEPTANCE.md"
+    rows = dict(re.findall(r"^\| (AC-\d+) \| (.+) \|$", read(page), re.M))
+    assert set(rows) == set(IDS["AC"][0].findall(read(ROOT / "docs/srs/SRS.md")))
+    for number, row in rows.items():
+        files = [ROOT / name for name in re.findall(r"`([\w./-]+/[\w./-]+)`", row)]
+        assert files or "](" in row, f"{number} names nothing"
+        assert not [f for f in files if not f.exists()], number
+        tests = "\n".join(read(f) for f in files if f.is_file())
+        assert not [t for t in re.findall(r"`(test_\w+)`", row) if f"def {t}(" not in tests], number
+
+
 def test_json_examples_parse() -> None:
     blocks = [b for p in DOCS for b in re.findall(r"```json\n(.*?)```", read(p), re.S)]
     assert blocks
