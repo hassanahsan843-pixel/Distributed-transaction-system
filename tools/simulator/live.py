@@ -263,13 +263,36 @@ async def settle(label: str) -> None:
     async with httpx.AsyncClient(base_url=GATEWAY, timeout=60) as http:
         await reset_limits()
         began = time.monotonic()
-        finance = await employee(http, await administrator(http), "FINANCE")
-        print(f"a new person confirmed the address and signed in after {time.monotonic() - began:.0f} s")
+        try:
+            finance = await employee(http, await administrator(http), "FINANCE")
+            print(f"a new person confirmed the address and signed in after {time.monotonic() - began:.0f} s")
+        finally:
+            way_of_the_link()
         run = await reconciliation(finance)
     print("reconciliation:", json.dumps(run))
     if left or violations or not agree or run.get("status") != "PASSED":
         sys.exit("NOT PASSED")
     print("PASSED")
+
+
+def way_of_the_link() -> None:
+    """Where the newest email with a link was, and how many others wait."""
+    with psycopg.connect(database("identity")) as connection:
+        asked = connection.execute(
+            """SELECT created_at, published_at FROM outbox_events
+                WHERE event_type = 'user.action_token_requested' ORDER BY id DESC LIMIT 1"""
+        ).fetchone()
+    with psycopg.connect(database("notification")) as connection:
+        mail = connection.execute(
+            """SELECT created_at, sent_at, attempts FROM notifications
+                WHERE template = 'verify_email' ORDER BY created_at DESC LIMIT 1"""
+        ).fetchone()
+        waiting = connection.execute(
+            "SELECT count(*), min(created_at), now() FROM notifications WHERE status = 'PENDING'"
+        ).fetchone()
+    print("asked for, published:", *map(str, asked or ()))
+    print("email written, sent, attempts:", *map(str, mail or ()))
+    print("emails that wait, the oldest, now:", *map(str, waiting or ()))
 
 
 async def reconciliation(finance: Person) -> dict[str, Any]:

@@ -107,7 +107,8 @@ case $what in
     case $(version) in *:next) ;; *) ok=0; echo "the new version does not run" ;; esac
     ;;
   rollback)
-    if PATIENCE=100s scripts/cluster.sh deploy broken; then ok=0; echo "the broken release was accepted"; fi
+    # Long enough for the migrations of the first stage on a slow machine, or the broken stage is never reached
+    if PATIENCE=240s scripts/cluster.sh deploy broken; then ok=0; echo "the broken release was accepted"; fi
     case $(version) in *:local) ;; *) ok=0; echo "the broken version is still wanted" ;; esac
     k get replicasets -l app=transaction -o jsonpath='{.items[*].spec.template.spec.containers[0].image}' | grep ":broken" >/dev/null || { ok=0; echo "INVALID: the broken version was never started"; }
     ;;
