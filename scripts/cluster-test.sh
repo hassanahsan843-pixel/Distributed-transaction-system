@@ -37,7 +37,8 @@ if [ "$what" = strict ]; then
   k set env deployment/ledger DTPS_FAILPOINT=anything >/dev/null
   ! k rollout status deployment/ledger --timeout=60s >/dev/null 2>&1 || bad "a service starts with a fault switched on"
   newest=$(k get pods -l app=ledger --sort-by=.metadata.creationTimestamp -o jsonpath='{.items[-1:].metadata.name}')
-  { k logs "$newest" --tail 60 2>&1; k logs "$newest" --previous --tail 60 2>&1 || true; } | grep -m1 "failpoints are not allowed" || bad "it did not start for another reason"
+  said=$(k logs "$newest" --tail 60 2>&1 || true; k logs "$newest" --previous --tail 60 2>&1 || true)
+  grep -m1 "failpoints are not allowed" <<<"$said" || bad "it did not start for another reason"
   scripts/cluster.sh smoke || bad "people noticed the bad pod"
   k rollout undo deployment/ledger >/dev/null; k rollout status deployment/ledger --timeout=180s >/dev/null
   say "a service with a fault switched on does not start, and nobody notices"
