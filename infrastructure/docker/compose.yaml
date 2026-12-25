@@ -120,7 +120,7 @@ services:
     depends_on: { secrets: { condition: service_completed_successfully } }
     healthcheck: { test: [CMD, pg_isready, -h, 127.0.0.1, -U, postgres], interval: 15s, retries: 5, start_period: 120s, start_interval: 2s }
     restart: unless-stopped
-    mem_limit: 512m
+    mem_limit: 768m # each connection is a process with memory of its own
     shm_size: 128m
     networks: [internal]
 

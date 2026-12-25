@@ -132,6 +132,10 @@ class EventConsumer:
             "heartbeat.interval.ms": 3000,
             # Longer than the longest wait between attempts, so a retry does not lose the partition
             "max.poll.interval.ms": 300000,
+            # Events that wait in memory. The default is 64 MB for each consumer, and it is used when a consumer has fallen
+            # behind. One event is never larger than 1 MB
+            "queued.max.messages.kbytes": 4096,
+            "fetch.max.bytes": 4_194_304,
         })  # fmt: skip
         self._producer = Producer({**connection, "acks": "all", "enable.idempotence": True})
 

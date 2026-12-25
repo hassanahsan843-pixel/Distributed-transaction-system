@@ -85,6 +85,7 @@ watching() {
   while kill -0 $load 2>/dev/null; do
     printf '%s ' "$(date -u +%H:%M:%S)"
     scripts/cluster.sh kubectl -n dtps-data exec postgres-0 -c postgres -- sh -c 'PGPASSWORD=$(cat /run/secrets/postgres/password) psql -U postgres -Atc "SELECT sum(n), string_agg(usename || chr(61) || n, chr(32) ORDER BY n DESC) FROM (SELECT usename, count(*) AS n FROM pg_stat_activity WHERE backend_type = \$\$client backend\$\$ GROUP BY 1) u"' 2>/dev/null || echo "0|no answer"
+    echo "memory: $(scripts/cluster.sh kubectl -n dtps-data exec postgres-0 -c postgres -- sh -c 'awk "/^(anon|shmem) /{s+=\$2} END{printf \"%d\", s/1048576}" /sys/fs/cgroup/memory.stat' 2>/dev/null)"
     k logs -l "dtps/service in (transaction, identity, ledger, account)" --prefix --since=6s --tail=-1 --max-log-requests=40 2>/dev/null |
       grep -E "dependency unavailable|session list is unavailable" | sed -E 's/^\[pod\/([a-z]+(-background)?)[^]]*\].*"error_type": "([^"]*)".*/failed: \1 \3/' | cut -c1-200 || true
     sleep 5
@@ -134,7 +135,8 @@ esac
 kill -0 $load 2>/dev/null || { ok=0; echo "INVALID: the load had ended before"; }
 wait $load && ended=0 || ended=1
 wait $watcher || true
-echo "most connections of the database: $(grep -v '^failed' .cluster/watched | sed 's/ /|/' | sort -t'|' -k2,2n | tail -1)"
+echo "most connections of the database: $(grep -vE '^(failed|memory)' .cluster/watched | sed 's/ /|/' | sort -t'|' -k2,2n | tail -1)"
+echo "most memory of the database, without files that it can read again: $(sed -n 's/^memory: //p' .cluster/watched | sort -n | tail -1) MB"
 echo "refused by the database for lack of connections: $(scripts/cluster.sh kubectl -n dtps-data logs postgres-0 -c postgres --since=40m | grep -cE 'too many clients|remaining connection slots' || true)"
 grep '^failed' .cluster/watched | sort | uniq -c | sort -rn | head -12 || true
 [ $ended = 0 ] || { ok=0; echo "the load ended with an error"; }
@@ -143,6 +145,9 @@ if [ "$what" = scale ]; then
   for _ in $(seq 36); do now=$(k get deployment transaction -o jsonpath='{.spec.replicas}'); [ "$now" -gt 2 ] || break; sleep 10; done
   say "$now copies when the work is done"; [ "$now" -le 2 ] || { ok=0; echo "the copies stay"; }
 fi
+# A server that the kernel ends comes back by itself, and nobody would hear of it
+ended_by_kernel=$(scripts/cluster.sh kubectl get pods -A -o jsonpath='{range .items[*]}{.metadata.name}{" "}{.status.containerStatuses[*].lastState.terminated.reason}{"\n"}{end}' | grep OOMKilled || true)
+[ -z "$ended_by_kernel" ] || { ok=0; echo "WITHOUT ENOUGH MEMORY: $ended_by_kernel"; }
 # The SLO allows one failed request in a thousand. Pods that end without a warning also break the requests inside them
 read -r lost all < <(sed -n 's/^answers: //p' .cluster/settle | tr ',' '\n' | awk -F': *' '$1 != " renewed" && $1 != "renewed" { all += $2; if ($1 + 0 != 202) bad += $2 } END { printf "%d %d\n", bad, all }')
 echo "answers other than 202: $lost of $all"

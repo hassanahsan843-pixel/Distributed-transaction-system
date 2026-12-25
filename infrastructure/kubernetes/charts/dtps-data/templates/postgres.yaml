@@ -47,7 +47,8 @@ spec:
           startupProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 2, failureThreshold: 150 }
           readinessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 5, timeoutSeconds: 5 }
           livenessProbe: { exec: { command: [pg_isready, -h, 127.0.0.1, -U, postgres] }, periodSeconds: 20, timeoutSeconds: 10, failureThreshold: 6 }
-          resources: { requests: { cpu: 250m, memory: 384Mi }, limits: { memory: 768Mi } }
+          # Each connection is a process with memory of its own. With 150 of them, the kernel ended the server at 768 MB
+          resources: { requests: { cpu: 250m, memory: 1Gi }, limits: { memory: 2Gi } }
           {{- include "container" . | nindent 10 }}
           volumeMounts:
             - { name: data, mountPath: /var/lib/postgresql }

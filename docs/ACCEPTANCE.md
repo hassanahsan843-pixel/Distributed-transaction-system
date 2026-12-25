@@ -8,7 +8,7 @@ The 19 acceptance criteria of the [specification](srs/SRS.md) and what proves ea
 | AC-02 | Met | `test_transfer_moves_the_exact_amount_once` in `services/ledger-service/tests/test_postings.py`, `test_transfer_repeat_refusal_and_reversal` in `tests/e2e/test_transfers.py` |
 | AC-03 | Met | `test_one_key_has_one_effect` in `tests/money/test_transfers.py`: 1,000 requests, one effect |
 | AC-04 | Met | `test_concurrent_transfers_never_overspend` and `test_daily_limit_holds_under_concurrency` in `tests/money/test_transfers.py` |
-| AC-05 | Open | `test_ledger_equals_the_model` in `tests/money/test_model.py`: 150 sequences for every change, 10,000 in the workflow `Nightly`, whose first run on GitHub has not ended yet. On the local computer 10,000 [passed](performance-reports/2026-12-23-first-measurement.md) |
+| AC-05 | Met | `test_ledger_equals_the_model` in `tests/money/test_model.py`: 150 sequences for every change, 10,000 in the workflow `Nightly` |
 | AC-06 | Met | `tools/invariant-checker/invariants.py`, called by the tests in `tests/money` and after every load, fault and drill |
 | AC-07 | Met | FS-04 in [the faults](performance-reports/2026-12-25-faults.md): 1,027 events came twice and counted once |
 | AC-08 | Met | FS-03 and FS-06 in [the faults](performance-reports/2026-12-25-faults.md), `tests/recovery/test_events.py` |

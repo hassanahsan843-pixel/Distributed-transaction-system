@@ -10,7 +10,7 @@ from pathlib import Path
 
 import psycopg
 import pytest
-from confluent_kafka import Consumer
+from confluent_kafka import Consumer, Message, Producer
 from confluent_kafka.admin import AdminClient, NewTopic  # type: ignore[attr-defined]
 from dtps_kit import consumer as consumer_module
 from dtps_kit.consumer import Envelope, EventConsumer, PermanentError, Subscription, headers_of, is_outage, process
@@ -205,6 +205,40 @@ async def test_full_path_through_kafka_with_poison_and_duplicates(database: Data
     assert dead == [b"poison", refused]
     assert attempts == [1, 2, 3, 3, 4, 5, 99]
     assert await count(database, "SELECT count(*) FROM effects") == 5
+
+
+async def test_a_long_queue_does_not_fill_the_memory(database: Database) -> None:
+    """A process with three consumers that had fallen behind was ended by the kernel. Each may keep 64 MB by default."""
+    group, topic = f"check-{uuid.uuid4().hex[:8]}", f"check-{uuid.uuid4().hex[:8]}"
+    admin = AdminClient({"bootstrap.servers": KAFKA})
+    await asyncio.to_thread(admin.create_topics([NewTopic(topic, 1, 1)], request_timeout=30)[topic].result, 40)
+    producer = Producer({"bootstrap.servers": KAFKA, "queue.buffering.max.kbytes": 8192})
+    for number in range(1200):
+        producer.produce(topic, os.urandom(100_000))
+        if number % 50 == 49:
+            await asyncio.to_thread(producer.flush, 60)
+
+    def used() -> int:
+        return int(re.findall(r"VmRSS:\s+(\d+)", Path("/proc/self/status").read_text())[0]) // 1024
+
+    async def slow(connection: AsyncConnection, envelope: Envelope) -> None: ...
+
+    class Slow(EventConsumer):
+        async def _handle(self, message: Message, stop: asyncio.Event) -> bool:
+            await asyncio.sleep(0.5)
+            return True
+
+    stop, before = asyncio.Event(), used()
+    subscription = Subscription([topic], {"ledger.account_opened": slow}, replayable=False)
+    task = asyncio.create_task(Slow({"bootstrap.servers": KAFKA}, group, subscription, database).run(stop))
+    most = 0
+    for _ in range(40):
+        await asyncio.sleep(0.25)
+        most = max(most, used() - before)
+    stop.set()
+    await task
+    print(f"the queue took {most} MB")
+    assert most < 25
 
 
 async def test_failing_event_waits_in_stages_and_then_becomes_a_dead_letter(
