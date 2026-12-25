@@ -55,7 +55,7 @@ spec:
         - { maxSkew: 1, topologyKey: kubernetes.io/hostname, whenUnsatisfiable: ScheduleAnyway, labelSelector: { matchLabels: { app: {{ $app }} } } }
       containers:
         - name: {{ $name }}
-          image: {{ include "image" (list $v $name) }}
+          image: {{ index $v.keep $name | default (include "image" (list $v $name)) }}
           imagePullPolicy: IfNotPresent
           args: [{{ if $part }}{{ $p.command | default $part }}{{ else }}serve{{ end }}]
           env:

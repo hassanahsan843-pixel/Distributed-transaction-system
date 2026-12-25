@@ -1956,7 +1956,7 @@ PostgreSQL allows 200 connections locally. Each process has a fixed pool:
 HPA maximums must respect this budget. PgBouncer is added if more replicas are needed; the relay and scheduler keep direct connections because they use session advisory locks.
 
 ### 13.5 Release and rollback
-Migrate (expand) → rolling update → smoke test → watch SLO for 10 minutes → done. A failed smoke test or SLO breach runs `helm rollback`. The schema stays, because it is compatible with the earlier version (section 3.10).
+Migrate (expand) → rolling update in five stages, called services before their callers → smoke test → watch SLO for 10 minutes → done. A failed stage, smoke test or SLO breach runs `helm rollback`, stage by stage. The schema stays, because it is compatible with the earlier version (section 3.10).
 
 ---
 

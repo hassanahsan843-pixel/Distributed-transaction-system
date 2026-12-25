@@ -30,15 +30,34 @@ chart() { # release, namespace, further arguments
   local release=$1 space=$2; shift 2
   helm upgrade --install "$release" "$here/charts/$release" -n "$space" -f "$folder/images.yaml" --wait --timeout "${PATIENCE:-10m}" "$@" >/dev/null
 }
-application() { # tag
+application() { # tag, further arguments
   local extra=() file
   for file in ${VALUES:-}; do extra+=(-f "$file"); done
   [ -z "${DIGESTS:-}" ] || extra+=(-f "$DIGESTS")
-  chart dtps dtps-app -f "$here/environments/$(environment).yaml" "${extra[@]}" --set-file gatewayConfig=infrastructure/envoy/envoy.yaml \
+  chart dtps dtps-app --history-max 40 "${@:2}" -f "$here/environments/$(environment).yaml" "${extra[@]}" --set-file gatewayConfig=infrastructure/envoy/envoy.yaml \
     --set "image.tag=$1,image.registry=${REGISTRY:-}"
 }
 load() { kind load docker-image --name "$name" "$@" 2>&1 | grep -v "already present\|not yet present" || true; }
 own() { printf "dtps-%s:$1\n" "${services[@]}" web; }
+
+# Not all at once: 50 processes that start together take the processors from the requests. Who is called comes before the caller
+stages=("identity account" "ledger risk" transaction "notification reporting" "reconciliation web")
+in_stages() { # tag
+  local -A old; local service stage migrate=true
+  for service in "${services[@]}" web; do old[$service]=$(kubectl -n dtps-app get deployment "$service" -o jsonpath='{.spec.template.spec.containers[0].image}') || return 1; done
+  for stage in "${stages[@]}"; do
+    for service in $stage; do unset "old[$service]"; done
+    local keep=(); for service in "${!old[@]}"; do keep+=(--set-string "keep.$service=${old[$service]}"); done
+    application "$1" --set "migrate=$migrate" "${keep[@]}" || return 1
+    migrate=false; say "new: $stage"
+  done
+}
+back_to() { # revision. The stages in the opposite order, and only those that were begun
+  local step; step=$(helm -n dtps-app history dtps --max 1 | awk 'END { print $1 }')
+  while [ "$step" -gt "$1" ]; do
+    step=$((step - 1)); helm -n dtps-app rollback dtps "$step" --history-max 40 --wait --timeout 5m >/dev/null; say "as in revision $step"
+  done
+}
 
 smoke() {
   local site=https://localhost:8443 password token code
@@ -106,11 +125,11 @@ case ${1:-} in
     [ -n "${REGISTRY:-}${LOADED:-}" ] || own "${2:-local}" | xargs kind load docker-image --name "$name" >/dev/null 2>&1
     before=$(helm -n dtps-app history dtps | awk '/deployed/ { found = $1 } END { print found }')
     say "release of ${2:-local}, after revision $before"
-    if application "${2:-local}" && smoke; then say "released"; exit 0; fi
+    if in_stages "${2:-local}" && smoke; then say "released"; exit 0; fi
     # The structure of the databases stays: it fits both versions (Blueprint 3.10)
     say "the release is bad. Going back to revision $before"
     kubectl -n dtps-app get pods | grep -v "Completed\| Running " | head -20 || true
-    helm -n dtps-app rollback dtps "$before" --wait --timeout 5m >/dev/null
+    back_to "$before"
     smoke; say "back at the version before"; exit 1
     ;;
   smoke) smoke; say "usable" ;;
@@ -121,7 +140,7 @@ case ${1:-} in
       # Each round asks ten things. Two bad rounds are more than the error budget of a day
       if [ $bad -ge 2 ]; then
         say "too much fails"
-        [ -z "${3:-}" ] || { helm -n dtps-app rollback dtps "$3" --wait --timeout 5m >/dev/null; smoke; say "back at revision $3"; }
+        [ -z "${3:-}" ] || { back_to "$3"; smoke; say "back at revision $3"; }
         exit 1
       fi
       sleep 5

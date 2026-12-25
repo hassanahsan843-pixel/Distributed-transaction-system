@@ -10,6 +10,9 @@ kafkaReplication: 3
 images: {} # from infrastructure/docker/images.env, see scripts/cluster.sh
 # Images of this project. `digests` has priority, and a release always gives it
 image: { registry: "", tag: local, digests: {} }
+# A release goes in stages (scripts/cluster.sh deploy): what is not on turn yet keeps the image that it has
+keep: {}
+migrate: true # only the first stage runs the migrations
 gatewayConfig: "" # infrastructure/envoy/envoy.yaml
 
 replicas: 1 # of each API without `scale`

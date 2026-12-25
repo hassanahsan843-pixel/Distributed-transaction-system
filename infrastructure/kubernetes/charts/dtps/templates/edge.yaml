@@ -9,7 +9,7 @@ metadata: { name: gateway, namespace: dtps-edge }
 data:
   envoy.yaml: |
 {{ $config | indent 4 }}
-{{- range $app, $a := dict "gateway" (dict "image" .Values.images.ENVOY_IMAGE "memory" "256Mi" "cpu" "100m") "web" (dict "image" (include "image" (list .Values "web")) "memory" "64Mi" "cpu" "20m") }}
+{{- range $app, $a := dict "gateway" (dict "image" .Values.images.ENVOY_IMAGE "memory" "256Mi" "cpu" "100m") "web" (dict "image" (.Values.keep.web | default (include "image" (list .Values "web"))) "memory" "64Mi" "cpu" "20m") }}
 ---
 apiVersion: v1
 kind: Service

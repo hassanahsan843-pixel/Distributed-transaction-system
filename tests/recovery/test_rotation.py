@@ -61,6 +61,13 @@ async def test_keys_and_passwords_can_change() -> None:
             except httpx.TransportError:
                 return None
 
+        async def signs_in() -> bool | None:
+            """Identity has one copy here and starts again for a new key. The gateway needs a moment to find it."""
+            try:
+                return (await ana.login()).status_code == 200 or None
+            except httpx.TransportError:
+                return None
+
         async def pays() -> None:
             sent = await ana.post(
                 "/api/v1/transactions", transfer(a, b, "1.00"), **{"Idempotency-Key": uuid.uuid4().hex}
@@ -76,7 +83,7 @@ async def test_keys_and_passwords_can_change() -> None:
         await until(lambda: rounds(1), 300)
         await until(lambda: works(ana), 60)
         assert key_of(ana) == first
-        assert (await ana.login()).status_code == 200
+        await until(signs_in, 60)
         second = key_of(ana)
         assert second != first
         await pays()
@@ -92,7 +99,7 @@ async def test_keys_and_passwords_can_change() -> None:
             return {x.status_code for x in answers} == {401} or None
 
         await until(refused, 60)
-        assert (await ana.login()).status_code == 200
+        await until(signs_in, 60)
         assert key_of(ana) not in {first, second}
         await pays()
 

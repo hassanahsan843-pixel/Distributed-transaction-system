@@ -12,7 +12,7 @@
 {{- if eq $name "identity" }}{{ $command = "python -m identity_service migrate && exec python -m identity_service setup" }}{{ end }}
 {{- $jobs = append $jobs (dict "name" (printf "%s-migration" $name) "image" $name "secret" (printf "%s-setup" $name) "uses" (list "postgres" "redis") "weight" "-10" "command" $command "service" $name) }}
 {{- end }}
-{{- range $jobs }}
+{{- range ternary $jobs list $v.migrate }}
 ---
 apiVersion: batch/v1
 kind: Job
