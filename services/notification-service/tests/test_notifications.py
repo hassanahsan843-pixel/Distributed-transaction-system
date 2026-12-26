@@ -17,7 +17,7 @@ from dtps_kit.ids import encode, new_id
 from notification_service.application import PermanentFailure
 from notification_service.domain import TEMPLATES, messages, render, retry_after
 from notification_service.main import service
-from notification_service.messaging import EVENTS, SUBSCRIPTION
+from notification_service.messaging import EVENTS, SECURITY, SUBSCRIPTION
 from support import Running, running, signed_in
 
 SCHEMAS = Path(__file__).resolve().parents[3] / "shared/event-schemas"
@@ -95,6 +95,8 @@ async def app(monkeypatch: pytest.MonkeyPatch) -> AsyncIterator[App]:
 def test_every_event_has_a_message_that_can_be_written() -> None:
     """Contract test: the examples of the producers work here."""
     assert set(EVENTS) == set(SUBSCRIPTION.handlers)
+    assert set(SECURITY.handlers) == {name for name in EVENTS if name.split(".")[0] in {"user", "session"}}
+    assert not set(SECURITY.topics) & set(SUBSCRIPTION.topics)
     used = set()
     for name in EVENTS:
         found = messages(name, example(name)["data"])

@@ -19,6 +19,7 @@ The rates are smaller than in the Blueprint (9.3), because one machine completes
 | **Burst:** 400 people at the same moment, five times | 1,010 | 956 × 429, 34 × 503 | 3.1 / 5.0 s | right |
 | **Hot account:** 24 per second, most of them to a few accounts | 8,641 | 0 | 0.12 / 0.27 s | right |
 | **Retries:** clients that repeat their requests | 6,480 | 0 | 0.28 / 0.67 s | right |
+| **Three hours** at 20 per second, after the corrections below | 216,000 | 0 | 0.06 / 0.16 s | right |
 
 - **Ramp:** the time to completion begins to grow at about 27 per second. A long queue is the price for accepting work that the machine cannot do in time. Accepted transfers all ended.
 - **Spike:** k6 could not send 6,828 of the planned requests, because all its 400 connections waited for answers. 18 transfers waited for a review at the end, as the risk rules ask for.
@@ -51,7 +52,22 @@ A load of 72 minutes with measurements inside the database showed what grows:
 - **The risk history added up every transfer of an account again for each new one.** All other expensive statements stayed about the same. The history is read from sums for each hour now. Measured alone, this was not clearly faster, so only a long load can show whether it is enough.
 - **The Kafka consumers kept too many waiting events in memory.** The reporting process was at its limit of 320 MB. With smaller queues it needs about 185 MB. The load of 72 minutes ran with this correction and passed: 86,395 accepted, 6 refused, half completed within 0.3 seconds.
 
-**Open:** the load of three hours with both corrections has not ended yet.
+### Three hours that pass
+
+20 transfers per second for three hours, from 400 people. The second run also has the corrections that the logs of the cluster tests led to ([Kubernetes](2026-12-25-kubernetes.md)): work in the background waits longer for a database connection, and the read models and emails store many events in one database transaction.
+
+| | Before | With the risk history and smaller queues | With all corrections |
+|---|---|---|---|
+| Accepted | 203,371 | 215,997 | 216,000 |
+| Refused | 12,630 | 4 | 0 |
+| Accepted, and failed because a service did not answer | 27,381 | 0 | 0 |
+| To completion p50 / p95 | 31.9 / 504 s | 0.12 / 0.45 s | 0.06 / 0.16 s |
+| Analytics complete after the load | not within 15 minutes | 5 s | 4 s |
+| Violated rules | 0 | 0 | 0 |
+
+In the last run, 739 transfers were refused because the person had not enough money, as they should be. The time to completion was the same in the first and in the last ten minutes. Each run had another machine, so a part of the difference can come from that.
+
+**What still grows:** the question for the past of an account took 0.5 ms at the beginning and about 5 ms after three hours, 11 ms in the run before. It reads single transfers of the last two hours, and it needs pages that no longer fit into the memory of the database. It should be watched in a real system.
 
 ## What follows for operation
 

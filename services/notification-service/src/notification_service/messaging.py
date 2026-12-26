@@ -29,8 +29,17 @@ EVENTS = [
     "user.registration_repeated",
     "user.action_token_requested",
 ]
+# A person waits for the link that confirms an address or sets a new password. With a consumer of its own, the request
+# does not wait behind thousands of transfers
+SECURITY = Subscription(
+    ["dtps.identity.events.v1"],
+    {name: tell for name in EVENTS if name.startswith(("user.", "session."))},
+    name="notification-security",
+    patient=False,
+)
+# It still knows all events, because older ones can wait in its retry topic
 SUBSCRIPTION = Subscription(
-    ["dtps.transaction.events.v1", "dtps.account.events.v1", "dtps.identity.events.v1"],
+    ["dtps.transaction.events.v1", "dtps.account.events.v1"],
     dict.fromkeys(EVENTS, tell),
     patient=False,
     together=100,

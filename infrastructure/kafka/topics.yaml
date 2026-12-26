@@ -13,6 +13,7 @@ topics:
   ledger-service.retry.v1: { partitions: 3 }
   transaction-service.retry.v1: { partitions: 3 }
   notification-service.retry.v1: { partitions: 3 }
+  notification-security.retry.v1: { partitions: 3 }
   risk-service.retry.v1: { partitions: 3 }
   reporting-service.retry.v1: { partitions: 3 }
   reporting-audit.retry.v1: { partitions: 3 }
@@ -20,6 +21,7 @@ topics:
   ledger-service.dlq.v1: { partitions: 1, retention_days: 30 }
   transaction-service.dlq.v1: { partitions: 1, retention_days: 30 }
   notification-service.dlq.v1: { partitions: 1, retention_days: 30 }
+  notification-security.dlq.v1: { partitions: 1, retention_days: 30 }
   risk-service.dlq.v1: { partitions: 1, retention_days: 30 }
   reporting-service.dlq.v1: { partitions: 1, retention_days: 30 }
   reporting-audit.dlq.v1: { partitions: 1, retention_days: 30 }
@@ -31,7 +33,7 @@ access:
   account-service: { writes: [dtps.account.events.v1], reads: [dtps.identity.events.v1, dtps.ledger.events.v1] }
   ledger-service: { writes: [dtps.ledger.events.v1], reads: [dtps.account.events.v1] }
   transaction-service: { writes: [dtps.transaction.events.v1], reads: [dtps.account.events.v1, dtps.risk.events.v1] }
-  notification-service: { writes: [dtps.notification.events.v1], reads: [dtps.transaction.events.v1, dtps.account.events.v1, dtps.identity.events.v1] }
+  notification-service: { writes: [dtps.notification.events.v1, "notification-security.*"], reads: [dtps.transaction.events.v1, dtps.account.events.v1, dtps.identity.events.v1, "notification-security.*"], groups: notification- }
   risk-service: { writes: [dtps.risk.events.v1], reads: [dtps.transaction.events.v1, dtps.account.events.v1] }
   reconciliation-service: { writes: [dtps.reconciliation.events.v1] }
   # Reads everything for analytics, audit and dead letters, and sends dead letters back to the retry topics

@@ -17,7 +17,7 @@ The 19 acceptance criteria of the [specification](srs/SRS.md) and what proves ea
 | AC-11 | Met | `test_injected_discrepancy_is_found` in `tests/money/test_reconciliation.py`, and RB-01 in [the faults](performance-reports/2026-12-25-faults.md) |
 | AC-12 | Met | [The risk model](performance-reports/2026-12-25-risk-model.md): two machines trained the same model byte for byte. The data is invented |
 | AC-13 | Met | `test_gradients_equal_numerical_ones` in `ml/tests/test_network.py` |
-| AC-14 | Open | [Throughput](performance-reports/2026-12-25-throughput.md) and [load shapes](performance-reports/2026-12-25-load-shapes.md). The load of three hours is not in them yet |
+| AC-14 | Met | [Throughput](performance-reports/2026-12-25-throughput.md) and [load shapes](performance-reports/2026-12-25-load-shapes.md): every shape, and three hours at 20 transfers per second. The target of 500 is not met on one machine |
 | AC-15 | Met | [The faults](performance-reports/2026-12-25-faults.md) FS-01 to FS-08 and FS-10, and `pods` in [Kubernetes](performance-reports/2026-12-25-kubernetes.md) for FS-09 |
 | AC-16 | Met | `test_dashboards_are_there_and_every_question_is_valid` in `tests/e2e/test_analytics.py`, `test_faults_raise_alerts_that_reach_a_person` in `tests/recovery/test_alerts.py` |
 | AC-17 | Met | [Kubernetes](performance-reports/2026-12-25-kubernetes.md): the tests `scale`, `release` and `rollback` |

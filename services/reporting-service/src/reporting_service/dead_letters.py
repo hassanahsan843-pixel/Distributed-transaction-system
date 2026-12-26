@@ -17,7 +17,7 @@ from sqlalchemy import Row
 
 SOURCES = [
     "account-service", "ledger-service", "transaction-service", "notification-service", "reporting-service",
-    "reporting-audit", "risk-service",
+    "reporting-audit", "risk-service", "notification-security",
 ]  # fmt: skip
 
 

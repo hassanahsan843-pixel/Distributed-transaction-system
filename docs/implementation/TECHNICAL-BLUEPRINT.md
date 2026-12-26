@@ -1371,6 +1371,7 @@ Events contain IDs, not names or email addresses, and never contain secrets. Ver
 | Reporting and Risk projections | Versioned, so no | 5 attempts in place, then retry topic | DLQ |
 | Audit, which also records `transaction.*` and `ledger.journal_posted` | Per chain, set by the consumer | Retry in place, no limit | DLQ, alert at once |
 | Notification | No | 5 attempts in place, then retry topic | DLQ |
+| Notification of `user.*` and `session.*`, a consumer of its own, because people wait for the link | No | 5 attempts in place, then retry topic | DLQ |
 
 An event older than 24 hours creates only the message in the application and no email. Otherwise a new or reset consumer group would send emails about the past.
 

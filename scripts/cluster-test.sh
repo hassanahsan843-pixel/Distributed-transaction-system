@@ -79,6 +79,7 @@ inside "python tools/simulator/live.py rules off && python tools/simulator/live.
 k exec -i tester -c k6 -- sh -c 'cat > /work/workload.js' <tools/simulator/workload.js
 label="$what-$(date +%m%d%H%M%S)"
 time=0.8; [ -z "$new" ] || time=2 # of 10 minutes
+[ "$what" != rollback ] || time=2.6 # on a slow machine, the way there and back took 20 minutes
 # Of 500 per second. 20 per second is enough to need more copies. At 30, the queue of one machine with 4 processors
 # grows until requests are refused, whatever the number of copies is: that is a test of overload. SCALE_RATE=0.06 runs it
 rate=0.03; [ "$what" != scale ] || rate=${SCALE_RATE:-0.04}

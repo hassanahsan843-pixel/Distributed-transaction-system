@@ -11,7 +11,7 @@ from dtps_kit.settings import Settings
 
 from notification_service.api import router
 from notification_service.application import Notifications, SmtpMailer
-from notification_service.messaging import SUBSCRIPTION
+from notification_service.messaging import SECURITY, SUBSCRIPTION
 
 log = logging.getLogger(__name__)
 
@@ -54,7 +54,7 @@ service = Service(
     [router],
     Path(__file__).parent / "migrations",
     configure=configure,
-    subscriptions=[SUBSCRIPTION],
+    subscriptions=[SUBSCRIPTION, SECURITY],
     # Somebody waits for an email with a link, so it does not wait behind all the others
     loops={"deliver": deliver, "deliver-links": partial(deliver, links=True)},
 )
