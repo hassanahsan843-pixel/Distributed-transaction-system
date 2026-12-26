@@ -33,7 +33,7 @@ access:
   account-service: { writes: [dtps.account.events.v1], reads: [dtps.identity.events.v1, dtps.ledger.events.v1] }
   ledger-service: { writes: [dtps.ledger.events.v1], reads: [dtps.account.events.v1] }
   transaction-service: { writes: [dtps.transaction.events.v1], reads: [dtps.account.events.v1, dtps.risk.events.v1] }
-  notification-service: { writes: [dtps.notification.events.v1, "notification-security.*"], reads: [dtps.transaction.events.v1, dtps.account.events.v1, dtps.identity.events.v1, "notification-security.*"], groups: notification- }
+  notification-service: { writes: [dtps.notification.events.v1, "notification-security.*"], reads: [dtps.transaction.events.v1, dtps.account.events.v1, dtps.identity.events.v1, notification-security.retry.v1], groups: notification- }
   risk-service: { writes: [dtps.risk.events.v1], reads: [dtps.transaction.events.v1, dtps.account.events.v1] }
   reconciliation-service: { writes: [dtps.reconciliation.events.v1] }
   # Reads everything for analytics, audit and dead letters, and sends dead letters back to the retry topics
