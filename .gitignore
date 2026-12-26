@@ -52,3 +52,4 @@ Thumbs.db
 /infrastructure/envoy/attack.yaml
 .cluster/
 .images
+.signature
