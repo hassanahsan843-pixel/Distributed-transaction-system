@@ -48,6 +48,8 @@ Run on 2026-12-26 with commit `9233962`. A rollback has a longer load since then
 
 All money was right. In `broker`, 349 transfers waited for a person, because the machine was slow.
 
+All seven tests then passed again with commit `21fd776`, with at most 6 refused requests in a run and the link after 1 to 3 seconds. In `release` the analytics needed 373 seconds. The longest time measured in any run is 440 seconds, in a rollback on a slow machine.
+
 ## What the first runs found
 
 - **A process that is gone reports nothing.** Not from the cluster but from the drill of the runbooks at the same time: the alert for stuck transfers was silent when the process that works on them had stopped. Silence is an alert now.

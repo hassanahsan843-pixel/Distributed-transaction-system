@@ -90,7 +90,7 @@ Critical path: 0 → 1 → 2 → 3 → 4 → 6 → 7 → 8 → 9. Phase 5 can ru
 | Left open in Phase 7 | The data is invented, so the numbers say nothing about real fraud. A person activates the model, it never does so by itself |
 | Phase 8 | Done, gate G8 met on 2026-12-25. [Load of every shape](../performance-reports/2026-12-25-load-shapes.md), faults under load, the security review, alert tests and the drills of the runbooks. The load of three hours passed at the third attempt: 216,000 transfers, none refused, half of them completed within 0.06 seconds, every rule held. The first two attempts failed and showed five faults that no short test had found |
 | Left open in Phase 8 | NFR-PERF-01 to 03 ask for 500 transfers per second and are not met on one machine. The limits and their causes are published |
-| Phase 9 | Built and [measured](../performance-reports/2026-12-25-kubernetes.md): the charts, both environments, scaling, lost pods and Kafka servers, a release and three rollbacks under load. All demonstration items have passed from a clean checkout. Open: the first run of `main.yml` and `release.yml`, and version 1.0.0 |
+| Phase 9 | Built and [measured](../performance-reports/2026-12-25-kubernetes.md): the charts, both environments, scaling, lost pods and Kafka servers, a release and three rollbacks under load. All demonstration items have passed from a clean checkout, and on 2026-12-26 every test passed once more on one version (`21fd776`). Open: the first run of `main.yml` and `release.yml`, and version 1.0.0 |
 
 ---
 

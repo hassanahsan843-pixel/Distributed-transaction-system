@@ -67,7 +67,9 @@ A load of 72 minutes with measurements inside the database showed what grows:
 
 In the last run, 739 transfers were refused because the person had not enough money, as they should be. The time to completion was the same in the first and in the last ten minutes. Each run had another machine, so a part of the difference can come from that.
 
-**What still grows:** the question for the past of an account took 0.5 ms at the beginning and about 5 ms after three hours, 11 ms in the run before. It reads single transfers of the last two hours, and it needs pages that no longer fit into the memory of the database. It should be watched in a real system.
+**Once more on the final version,** 2026-12-26, commit `21fd776`: 215,997 accepted, 4 refused, none failed, p50 0.09 s and p95 0.24 s, analytics complete after 4 s, no rule violated. On the same day the load of one hour with 10,000 people and 20,000 accounts passed: 41,532 transfers accepted, none refused with 503, p50 0.07 s and p95 0.27 s, analytics complete after 1 s. Ten requests of 82,801 were refused as not signed in (401). The cause was not looked into.
+
+**What still grows:** the question for the past of an account took 0.5 ms at the beginning and about 5 ms after three hours, 8 and 11 ms in two other runs. It reads single transfers of the last two hours, and it needs pages that no longer fit into the memory of the database. It should be watched in a real system.
 
 ## What follows for operation
 
